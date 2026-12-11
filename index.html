@@ -112,7 +112,7 @@ table.lis input{padding:9px 6px;text-align:center;min-width:0}
 <script>
 /* ======= configuração ======= */
 const API = 'https://script.google.com/macros/s/AKfycbwY3RA38GPBgCJ4UZjjwriIR1XyGTsPuZ1mBAuUJ_TNuZuF4nQg7P_q68GT8okeYCZd/exec';
-const VERSAO = '2.31';
+const VERSAO = '2.32';
 
 /* ======= estado ======= */
 const LS = {
@@ -158,12 +158,13 @@ const IC = {
   maquina:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>',
   mapa:'<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/><path d="M4 9h16M4 14h16M9 4v16M14 4v16"/></svg>',
   painel:'<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
-  log:'<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>'
+  log:'<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
+  compras:'<svg viewBox="0 0 24 24"><path d="M3 7h18l-2 12H5z"/><path d="M8 7V5a4 4 0 0 1 8 0v2M9 13l2 2 4-4"/></svg>'
 };
 
 /* ======= navegação ======= */
 let tela = 'home';
-function ir(t, arg){ setTimeout(avisoDados, 0); if(t!=='login' && user) autoAtualiza(); if(t!=='mapa' && typeof gpsPara==='function' && tela==='mapa') gpsPara(); if(user && user.ver && !['home','login','painel','mapa'].includes(t)){ t='painel'; arg=undefined; } tela=t; $('#barra').innerHTML=''; $('#btVoltar').style.display = (t==='home'||t==='login')?'none':'block'; window.scrollTo(0,0); (TELAS[t]||TELAS.home)(arg); if(t!=='home') history.pushState({t},''); }
+function ir(t, arg){ setTimeout(avisoDados, 0); if(t!=='login' && user) autoAtualiza(); if(t!=='mapa' && typeof gpsPara==='function' && tela==='mapa') gpsPara(); if(user && user.ver && !['home','login','painel','mapa'].concat(podeCompras()?['compras']:[]).includes(t)){ t='painel'; arg=undefined; } tela=t; $('#barra').innerHTML=''; $('#btVoltar').style.display = (t==='home'||t==='login')?'none':'block'; window.scrollTo(0,0); (TELAS[t]||TELAS.home)(arg); if(t!=='home') history.pushState({t},''); }
 window.addEventListener('popstate', ()=>{ if(tela!=='home' && tela!=='login') ir('home'); });
 
 /* ======= API ======= */
@@ -351,6 +352,7 @@ TELAS.home = () => {
     ${t('defensivo','Defensivos','def')}${t('adubo','Adubos','adu')}
     ${t('maquina','Máquinas','maquinas')}${t('mapa','Mapa','mapa')}
     ${t('tarefas','Tarefas'+(tarAbertas()?' ('+tarAbertas()+')':''),'tarefas')}${t('log','Log','log')}
+    ${podeCompras()?t('compras','Compras'+(comprasPend()?' ('+comprasPend()+')':''),'compras'):''}
   </div>
   <div style="height:12px"></div>
   <div class="tile" style="min-height:64px;flex-direction:row" onclick="ir('painel')">${IC.painel}<span>Painel</span></div>
@@ -372,6 +374,7 @@ function homeVer(){
     <div class="tile" onclick="ir('painel','trato')">${IC.trato}<span>Trato</span></div>
     <div class="tile" onclick="ir('painel','rot')">${IC.rot}<span>Rotacionado</span></div>
     <div class="tile" onclick="ir('painel','chuva')">${IC.chuva}<span>Chuva</span></div>
+    ${podeCompras()?`<div class="tile" onclick="ir('compras')">${IC.compras}<span>Compras${comprasPend()?' ('+comprasPend()+')':''}</span></div>`:''}
   </div><p class="muted" style="text-align:center;margin-top:18px">v${VERSAO}</p>`;
 }
 function sair(){ if(fila.length && !confirm('Ainda tem '+fila.length+' lançamento(s) na fila. Eles continuam salvos neste celular. Trocar de usuário?')) return; user=null; LS.set('user',null); ir('login'); }
@@ -1562,6 +1565,57 @@ async function baixarMapa(){
   const c = await caches.open('fl-tiles'); let ok=0;
   for(let i=0;i<urls.length;i+=8){ await Promise.all(urls.slice(i,i+8).map(u=>fetch(u,{mode:'cors'}).then(r=>{ if(r.ok){ ok++; return c.put(u,r); } }).catch(()=>{}))); }
   toast('Mapa offline pronto ('+ok+' pedaços) ✔', 3500);
+}
+
+
+/* =================== COMPRAS DE GADO (v2.32): só Hugo e Rui — lista por código, checklist e PDF =================== */
+// O checklist vem da aba COMPRAS do CONTROLE GADO (preenchida pelo Claude a cada compra conferida). PDFs: pasta COMPRA DE GADO do Drive.
+function podeCompras(){ return !!user && ['hugo','rui'].includes(String(user.u||'').toLowerCase()); }
+const CK_COMPRA = [['nf','NF'],['gta','GTA'],['pag','Pagamento'],['frete','Frete'],['com','Comissão'],['ctrl','Controle de gado'],['plan','Planilha de compras']];
+function ckStatus(v){ v = String(v||'').toUpperCase(); return v==='OK' ? 'ok' : (v.indexOf('NÃO TEM')===0 || v==='-' || v==='') ? 'na' : 'pend'; }
+function compraPend(c){ return CK_COMPRA.some(([k]) => ckStatus(c.ck && c.ck[k])==='pend'); }
+function comprasPend(){ return ((dados && dados.compras) || []).filter(compraPend).length; }
+function brl(v){ const n = typeof v==='number' ? v : parseFloat(String(v||'').replace(/\./g,'').replace(',','.')); return isNaN(n) ? String(v||'') : n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}); }
+let compF = 'pend';
+TELAS.compras = () => {
+  if(!podeCompras()) return ir('home');
+  const L = ((dados && dados.compras) || []).slice().sort((a,b)=> String(b.cod).localeCompare(String(a.cod)));
+  const np = L.filter(compraPend).length;
+  const F = compF==='pend' ? L.filter(compraPend) : L;
+  const chip = (st, nome) => `<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:12px;font-size:12px;${st==='ok'?'background:#e3f3e6;color:#1e6b34':st==='pend'?'background:#fde2d6;color:#a33f12;font-weight:600':'background:#eee;color:#888'}">${st==='ok'?'✔':st==='pend'?'✗':'–'} ${nome}</span>`;
+  app.innerHTML = `<h2>Compras de gado</h2>${semDados()}
+  <div class="linha" style="margin-bottom:10px">
+    <button class="btn ${compF==='pend'?'prim':''}" onclick="compF='pend';TELAS.compras()">Com pendência (${np})</button>
+    <button class="btn ${compF==='todas'?'prim':''}" onclick="compF='todas';TELAS.compras()">Todas (${L.length})</button>
+  </div>
+  ${!L.length?'<div class="card"><span class="muted">Nenhuma compra na aba COMPRAS. Toque em Sincronizar/Atualizar na tela inicial.</span></div>':''}
+  ${F.map(c => `<div class="card">
+    <div class="linha" style="justify-content:space-between;align-items:flex-start">
+      <div><b style="font-size:17px">${esc(c.cod)}</b> · ${esc(c.vend)}<div class="muted">${esc(c.data)} · ${esc(c.dest)} · ${(c.m||0)+(c.f||0)} cab${c.f?` (${c.m} M + ${c.f} F)`:''}</div><div><b>${brl(c.custo)}</b></div></div>
+      ${c.pdf?`<button class="btn peq prim" onclick="verPdfCompra('${esc(c.cod)}')">📄 PDF</button>`:'<span class="muted" style="font-size:12px">sem PDF</span>'}
+    </div>
+    <div style="margin-top:8px">${CK_COMPRA.map(([k,n]) => chip(ckStatus(c.ck && c.ck[k]), n)).join('')}</div>
+    ${c.pend?`<div style="margin-top:6px;font-size:13px;color:#a33f12">${esc(c.pend)}</div>`:''}
+  </div>`).join('')}
+  ${compF==='pend' && !F.length && L.length ? '<div class="card"><span class="muted">Nenhuma compra com pendência ✔</span></div>' : ''}
+  <p class="muted" style="font-size:12px">✔ feito · ✗ pendente · – não tem. O checklist é atualizado pelo Claude a cada compra conferida.</p>`;
+};
+const PDFS = {};
+function fechaPdf(){ const e = $('#pdfVer'); if(e) e.remove(); }
+async function verPdfCompra(cod){
+  if(!PDFS[cod] && !navigator.onLine) return toast('Precisa de internet para abrir o PDF');
+  fechaPdf();
+  const e = document.createElement('div'); e.id = 'pdfVer';
+  e.style.cssText = 'position:fixed;inset:0;z-index:3000;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;color:#fff;text-align:center';
+  e.innerHTML = '<div>Carregando o PDF…</div>'; document.body.appendChild(e);
+  try{
+    if(!PDFS[cod]){ const j = await api({a:'pdfcompra', cod}); const b = Uint8Array.from(atob(j.pdf), ch => ch.charCodeAt(0)); PDFS[cod] = {url: URL.createObjectURL(new Blob([b], {type:'application/pdf'})), nome: j.nome}; }
+    const p = PDFS[cod]; if(!$('#pdfVer')) return;
+    e.innerHTML = `<div style="font-size:16px;margin-bottom:16px">📄 ${esc(p.nome)}</div>
+      <a class="btn prim" style="margin:6px;min-width:200px;text-decoration:none" href="${p.url}" target="_blank" rel="noopener">Abrir PDF</a>
+      <a class="btn" style="margin:6px;min-width:200px;text-decoration:none;background:#fff" href="${p.url}" download="${esc(p.nome)}">Baixar</a>
+      <button class="btn" style="margin:6px;min-width:200px;background:#fff" onclick="fechaPdf()">Fechar</button>`;
+  }catch(err){ fechaPdf(); toast('Não abriu o PDF: '+err.message, 4000); }
 }
 
 /* ======= foto da morte: busca pelo servidor (com o PIN) e mostra na tela ======= */
