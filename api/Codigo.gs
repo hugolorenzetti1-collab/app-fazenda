@@ -177,7 +177,7 @@ function sync_(itens, u) {
       if (feitos[it.id]) { ok.push(it.id); return; }
       try {
         var d = it.d || {};
-        var foto = d.foto; if (foto) delete d.foto;          // foto não vai para o log
+        var foto = d.foto || d.pdf; delete d.foto; delete d.pdf; // foto e PDF não vão para o log
         var locs = gravar_(it.tipo, d, u, foto) || [];
         log.appendRow([it.id, it.tipo, u.nome, it.ts ? new Date(it.ts) : '', new Date(), JSON.stringify(d), JSON.stringify(locs), 'OK']);
         feitos[it.id] = 1;
@@ -215,6 +215,7 @@ function gravar_(tipo, d, u, foto) {
     case 'insumo':      return insumo_(d, u);
     case 'insumo_prod': return insumoProd_(d, u);
     case 'insumo_ent':  return insumoEnt_(d, u);
+    case 'pesagem':     return pesagem_(d, u, foto);
   }
   throw new Error('Tipo desconhecido: ' + tipo);
 }
@@ -581,11 +582,15 @@ function bebedouro_(d, u) {
 
 /* ---------------- Defensivos e adubos (v2.31, 24/11/2026) ---------------- */
 // MANEJO > DEFENSIVOS / ADUBOS: uma linha por produto aplicado. PRODUTOS_INSUMOS: cadastro. ESTOQUE_INSUMOS: entradas.
-// Saldo do estoque = entradas - total aplicado (na unidade do estoque: L ou kg).
+// Saldo do estoque = entradas - total aplicado (na unidade do estoque: L, kg ou t).
+// v2.35: linhas com Origem HISTÓRICO (importadas das planilhas antigas) ficam de fora do saldo; o SALDO INICIAL entra.
 var INS_ABA = { def: 'DEFENSIVOS', adu: 'ADUBOS' };
 var INS_NOME = { def: 'Defensivo', adu: 'Adubo' };
-var INS_FAT = { 'L/ha': 1, 'mL/ha': 0.001, 'kg/ha': 1, 'g/ha': 0.001, 't/ha': 1000 };
-function insUnEst_(un) { return /L\/ha$/.test(String(un)) ? 'L' : 'kg'; }
+var INS_FAT = { 'L/ha': 1, 'mL/ha': 0.001, 'kg/ha': 1, 'g/ha': 0.001, 't/ha': 1 };
+function insUnEst_(un) { return /L\/ha$/.test(String(un)) ? 'L' : String(un) === 't/ha' ? 't' : 'kg'; }
+var INS_CAB = ['Data', 'Pasto', 'Módulo', 'Área (ha)', 'Produto', 'Dose/ha', 'Unidade', 'Total', 'Un. total', 'Alvo', 'Obs', 'Usuário', 'Tipo de área', 'Aplicou', 'Origem'];
+var INS_ENT_CAB = ['Data', 'Tipo', 'Produto', 'Quantidade', 'Unidade', 'Obs', 'Usuário', 'Movimento', 'NF', 'Valor (R$)', 'Empresa', 'Frete (R$)', 'Origem'];
+function insHist_(v) { return /^HIST/i.test(String(v || '')); }
 function insClasse_(v) { return /^adu/i.test(String(v)) ? 'adu' : 'def'; }
 function insumo_(d, u) {
   var aba = INS_ABA[d.classe]; if (!aba) throw new Error('Tipo de insumo desconhecido');
@@ -593,11 +598,11 @@ function insumo_(d, u) {
   if (!d.pasto) throw new Error('Informe o pasto');
   if (!prods.length) throw new Error('Informe o produto e a dose');
   var area = num_(d.area); if (!(area > 0)) throw new Error('Informe a área aplicada');
-  var sh = sheet_(IDS.MANEJO, aba, ['Data', 'Pasto', 'Módulo', 'Área (ha)', 'Produto', 'Dose/ha', 'Unidade', 'Total', 'Un. total', 'Alvo', 'Obs', 'Usuário']), locs = [];
+  var sh = sheet_(IDS.MANEJO, aba, INS_CAB), locs = [];
   prods.forEach(function (p) {
     var fat = INS_FAT[p.un] || 1;
-    sh.appendRow([data_(d.data), d.pasto, d.modulo || '', area, p.produto, num_(p.dose), p.un || '', Math.round(num_(p.dose) * area * fat * 1000) / 1000, insUnEst_(p.un), d.alvo || '', d.obs || '', u.nome]);
-    locs.push(loc_(IDS.MANEJO, sh, sh.getLastRow(), 1, 12));
+    sh.appendRow([data_(d.data), d.pasto, d.modulo || '', area, p.produto, num_(p.dose), p.un || '', Math.round(num_(p.dose) * area * fat * 1000) / 1000, insUnEst_(p.un), d.alvo || '', d.obs || '', u.nome, d.tipoA || 'Total', d.aplic || u.nome, 'APP']);
+    locs.push(loc_(IDS.MANEJO, sh, sh.getLastRow(), 1, 15));
   });
   return locs;
 }
@@ -614,26 +619,29 @@ function insumoProd_(d, u) {
   return [];
 }
 function insumoEnt_(d, u) {
-  if (!u.admin) throw new Error('Só o Hugo lança entrada no estoque');
+  if (!u.admin) throw new Error('Só o Hugo lança compra no estoque');
   var q = num_(d.qtd); if (!d.produto || !q || !INS_ABA[d.classe]) throw new Error('Informe o produto e a quantidade');
-  var sh = sheet_(IDS.MANEJO, 'ESTOQUE_INSUMOS', ['Data', 'Tipo', 'Produto', 'Quantidade', 'Unidade', 'Obs', 'Usuário']);
-  sh.appendRow([data_(d.data), INS_NOME[d.classe], d.produto, q, d.un || '', d.obs || '', u.nome]);
-  return [loc_(IDS.MANEJO, sh, sh.getLastRow(), 1, 7)];
+  var mov = d.mov === 'ACERTO' ? 'ACERTO' : 'COMPRA';
+  var sh = sheet_(IDS.MANEJO, 'ESTOQUE_INSUMOS', INS_ENT_CAB);
+  sh.appendRow([data_(d.data), INS_NOME[d.classe], d.produto, q, d.un || '', d.obs || '', u.nome, mov, mov === 'COMPRA' ? String(d.nf || '') : '', mov === 'COMPRA' && num_(d.valor) ? num_(d.valor) : '', mov === 'COMPRA' ? d.empresa || '' : '', mov === 'COMPRA' && num_(d.frete) ? num_(d.frete) : '', 'APP']);
+  return [loc_(IDS.MANEJO, sh, sh.getLastRow(), 1, 13)];
 }
 function lerInsumos_(mj) {
   var o = { prod: [], def: [], adu: [], ent: [] }, saldo = {};
   var k = function (c, n) { return c + '|' + norm_(n); };
   var se = mj.getSheetByName('ESTOQUE_INSUMOS');
   if (se && se.getLastRow() > 1) {
-    se.getRange(2, 1, se.getLastRow() - 1, 4).getValues().forEach(function (r) { if (r[2]) saldo[k(insClasse_(r[1]), r[2])] = (saldo[k(insClasse_(r[1]), r[2])] || 0) + num_(r[3]); });
-    o.ent = ultimas_(se, 7, 60).map(function (r) { return { data: iso_(r[0]), classe: insClasse_(r[1]), produto: String(r[2]), qtd: num_(r[3]), un: String(r[4] || ''), obs: String(r[5] || ''), user: String(r[6] || '') }; });
+    var ne = Math.min(13, se.getLastColumn());
+    se.getRange(2, 1, se.getLastRow() - 1, ne).getValues().forEach(function (r) { if (r[2] && !insHist_(r[12])) saldo[k(insClasse_(r[1]), r[2])] = (saldo[k(insClasse_(r[1]), r[2])] || 0) + num_(r[3]); });
+    o.ent = ultimas_(se, ne, 120).map(function (r) { return { data: iso_(r[0]), classe: insClasse_(r[1]), produto: String(r[2]), qtd: num_(r[3]), un: String(r[4] || ''), obs: String(r[5] || ''), user: String(r[6] || ''), mov: String(r[7] || 'COMPRA'), nf: String(r[8] || ''), valor: num_(r[9]), empresa: String(r[10] || ''), frete: num_(r[11]), hist: insHist_(r[12]) }; });
   }
   ['def', 'adu'].forEach(function (c) {
     var sh = mj.getSheetByName(INS_ABA[c]);
     if (!sh || sh.getLastRow() < 2) return;
-    sh.getRange(2, 5, sh.getLastRow() - 1, 4).getValues().forEach(function (r) { if (r[0]) saldo[k(c, r[0])] = (saldo[k(c, r[0])] || 0) - num_(r[3]); });
-    o[c] = ultimas_(sh, 12, 500).map(function (r) {
-      return { data: iso_(r[0]), pasto: String(r[1]), modulo: String(r[2]), area: num_(r[3]), produto: String(r[4]), dose: num_(r[5]), un: String(r[6]), total: num_(r[7]), unT: String(r[8] || ''), alvo: String(r[9] || ''), obs: String(r[10] || ''), user: String(r[11] || '') };
+    var na = Math.min(15, sh.getLastColumn());
+    sh.getRange(2, 1, sh.getLastRow() - 1, na).getValues().forEach(function (r) { if (r[4] && !insHist_(r[14])) saldo[k(c, r[4])] = (saldo[k(c, r[4])] || 0) - num_(r[7]); });
+    o[c] = ultimas_(sh, na, 1500).map(function (r) {
+      return { data: iso_(r[0]), pasto: String(r[1]), modulo: String(r[2]), area: num_(r[3]), produto: String(r[4]), dose: num_(r[5]), un: String(r[6]), total: num_(r[7]), unT: String(r[8] || ''), alvo: String(r[9] || ''), obs: String(r[10] || ''), user: String(r[11] || ''), tipoA: String(r[12] || ''), aplic: String(r[13] || ''), hist: insHist_(r[14]) };
     });
   });
   var sp = mj.getSheetByName('PRODUTOS_INSUMOS');
@@ -749,6 +757,7 @@ function corrigir_(id, novo, u) {
     if (!u.admin && x.user !== u.nome) throw new Error('Só dá para corrigir os seus lançamentos');
     if (x.sit !== 'OK') throw new Error('Esse lançamento já foi ' + String(x.sit).toLowerCase());
     if (!x.locs.length) throw new Error('Esse tipo não dá para corrigir pelo app');
+    if (x.tipo === 'pesagem') throw new Error('Pesagem não dá para corrigir pelo app: apague e salve de novo, ou corrija na planilha');
     limparLocs_(x.locs);
     var d = novo || x.d;
     var locs = gravar_(x.tipo, d, u, null) || [];
@@ -793,6 +802,7 @@ function dados_(u) {
   }
   out.gado = { lanc: rows };
   if (podeCompras_(u)) { try { out.compras = lerCompras_(gl); } catch (e) { out.compras = []; } }
+  try { out.ultCompra = ultCompra_(gl); } catch (e) { out.ultCompra = 0; } // para a pesagem sugerir o próximo código (todos os usuários)
 
   // Semi-confinamento (giro25)
   var giro = SpreadsheetApp.openById(IDS.GIRO);
@@ -1184,3 +1194,73 @@ function pdfCompra_(cod, u) {
 }
 
 function testeCompras() { var c = lerCompras_(SpreadsheetApp.openById(IDS.GADO)); Logger.log(c.length + ' ' + JSON.stringify(c[0]) + ' ' + JSON.stringify(c[c.length-1])); var p = pdfCompra_('032', {id:'hugo'}); Logger.log(p.ok + ' ' + p.nome + ' ' + (p.pdf||'').length); }
+
+
+/* ---------------- pesagem de compra (v2.34; Hugo e Gustavo pelo app) ----------------
+ * Ao sincronizar: grava uma linha por grupo de preço na aba PESAGENS do CONTROLE GADO, abre a compra na aba COMPRAS
+ * (se o código ainda não estiver lá, com o checklist em FALTA) e guarda o PDF da pesagem na pasta COMPRA DE GADO
+ * como "NNN - dd-mm-aa Vendedor - pesagem.pdf". Arroba = peso vivo ÷ 30.
+ */
+var PES_CAB = ['Código', 'Data', 'Vendedor', 'Destino', 'Grupo', 'Sexo', 'Cabeças', 'Peso total (kg)', 'Média (kg)', 'Arrobas', 'R$/@', 'Valor (R$)', 'Pesado por', 'Pesos (nº:kg)', 'PDF'];
+function podePesagem_(u) { return u && (u.id === 'hugo' || u.id === 'gustavo'); }
+function codCompra_(v) { var c = String(v === null || v === undefined ? '' : v).trim(); return /^\d{1,3}$/.test(c) ? ('00' + c).slice(-3) : c; }
+function ultCompra_(gl) {
+  var n = 0;
+  ['COMPRAS', 'PESAGENS'].forEach(function (aba) {
+    var sh = gl.getSheetByName(aba);
+    if (!sh || sh.getLastRow() < 2) return;
+    sh.getRange(2, 1, sh.getLastRow() - 1, 1).getDisplayValues().forEach(function (r) {
+      (String(r[0]).match(/\d{1,3}/g) || []).forEach(function (x) { n = Math.max(n, Number(x)); });
+    });
+  });
+  return n;
+}
+function salvaPdfCompra_(dataUrl, cod, iso, vend) {
+  var mm = /^data:application\/pdf;base64,(.*)$/.exec(String(dataUrl || ''));
+  if (!mm) return '';
+  var p = String(iso || '').split('-'), dt = p.length === 3 ? p[2] + '-' + p[1] + '-' + p[0].slice(2) : '';
+  var nome = (cod + ' - ' + dt + ' ' + vend + ' - pesagem').replace(/[\\\/:*?"<>|]/g, ' ').slice(0, 120) + '.pdf';
+  return DriveApp.getFolderById(PASTA_COMPRAS).createFile(Utilities.newBlob(Utilities.base64Decode(mm[1]), 'application/pdf', nome)).getUrl();
+}
+function pesagem_(d, u, pdf) {
+  if (!podePesagem_(u)) throw new Error('Pesagem de compra é só para Hugo e Gustavo');
+  var cod = codCompra_(d.cod);
+  if (!/^\d{3}$/.test(cod)) throw new Error('Código da compra inválido: ' + cod);
+  var gs = (d.grupos || []).filter(function (g) { return g && g.pesos && g.pesos.length; });
+  if (!gs.length) throw new Error('Pesagem sem animais');
+  var data = data_(d.data), vend = String(d.vend || '').trim(), dest = 'Faz. ' + (d.fazenda || 'Lorenzetti'), quem = d.por || u.nome;
+  var url = pdf ? salvaPdfCompra_(pdf, cod, d.data, vend) : '';
+  var gl = SpreadsheetApp.openById(IDS.GADO);
+  var sh = sheet_(IDS.GADO, 'PESAGENS', PES_CAB);
+  var locs = [], m = 0, f = 0, valor = 0;
+  gs.forEach(function (g, i) {
+    var kg = 0;
+    g.pesos.forEach(function (p) { kg += num_(p[1]); });
+    var arr = kg / 30, v = arr * num_(g.preco);
+    if (g.sexo === 'F') f += g.pesos.length; else m += g.pesos.length;
+    valor += v;
+    var row = ultimaLinha_(sh, 1) + 1;
+    sh.getRange(row, 1).setNumberFormat('@');
+    sh.getRange(row, 1, 1, PES_CAB.length).setValues([[cod, data, vend, dest, gs.length > 1 ? i + 1 : 1, g.sexo === 'F' ? 'Fêmeas' : 'Machos', g.pesos.length,
+      kg, Math.round(kg / g.pesos.length * 100) / 100, Math.round(arr * 100) / 100, num_(g.preco), Math.round(v * 100) / 100, quem,
+      g.pesos.map(function (p) { return p[0] + ':' + p[1]; }).join('; '), url]]);
+    sh.getRange(row, 2).setNumberFormat('dd/mm/yyyy');
+    locs.push(loc_(IDS.GADO, sh, row, 1, PES_CAB.length));
+  });
+  // abre a compra na aba COMPRAS, se o código ainda não estiver lá
+  var cs = gl.getSheetByName('COMPRAS');
+  if (cs) {
+    var n = cs.getLastRow(), ja = false;
+    if (n > 1) cs.getRange(2, 1, n - 1, 1).getDisplayValues().forEach(function (r) { if (codCompra_(r[0]) === cod) ja = true; });
+    if (!ja) {
+      var row = ultimaLinha_(cs, 1) + 1, F = 'FALTA';
+      cs.getRange(row, 1).setNumberFormat('@');
+      cs.getRange(row, 1, 1, 15).setValues([[cod, data, vend, dest, m, f, Math.round(valor * 100) / 100, F, F, F, F, F, F, F,
+        'Aberta pela pesagem do app (' + quem + ', ' + Utilities.formatDate(data, TZ, 'dd/MM/yyyy') + '). Falta NF, GTA, pagamento, frete e comissão.']]);
+      cs.getRange(row, 2).setNumberFormat('dd/mm/yyyy');
+      cs.getRange(row, 7).setNumberFormat('"R$" #,##0.00');
+      locs.push(loc_(IDS.GADO, cs, row, 1, 15));
+    }
+  }
+  return locs;
+}
