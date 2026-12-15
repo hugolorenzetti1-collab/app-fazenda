@@ -112,7 +112,7 @@ table.lis input{padding:9px 6px;text-align:center;min-width:0}
 <script>
 /* ======= configuração ======= */
 const API = 'https://script.google.com/macros/s/AKfycbwY3RA38GPBgCJ4UZjjwriIR1XyGTsPuZ1mBAuUJ_TNuZuF4nQg7P_q68GT8okeYCZd/exec';
-const VERSAO = '2.35';
+const VERSAO = '2.36';
 
 /* ======= estado ======= */
 const LS = {
@@ -267,6 +267,8 @@ function locaisTodos(){
 /* ======= gado: saldos ======= */
 const ehHist = f => /hist/i.test(f||'');
 function linhasGado(faz){ return (dados?dados.gado.lanc:[]).filter(r => !ehHist(r[6]) && (faz==='As duas' || (r[6]||'Lorenzetti')===faz)); }
+// em ordem de data (compra antiga lançada depois fica no fim da planilha, mas não é a mais recente)
+function linhasGadoData(faz){ return linhasGado(faz).sort((a,b)=> a[0]<b[0]?-1:a[0]>b[0]?1:0); }
 function saldoGado(faz){ let m=0,f=0; linhasGado(faz).forEach(r=>{ m+=r[1]-r[3]; f+=r[2]-r[4]; }); return {m,f}; }
 
 /* ======= rotacionado (mesma conta do app antigo) ======= */
@@ -965,7 +967,7 @@ function gadoPainel(){
     <div style="height:14px"></div><button class="btn lar full" onclick="salvaGado()">Salvar lançamento</button></div>
   <a href="#" class="muted" onclick="desfazerGado();return false">Desfazer último lançamento</a>
   <div class="sec">Evolução do rebanho (desde 2020)</div><div class="card">${graficoGado()}</div>
-  <div class="sec">Últimos lançamentos</div><div class="card">${tabelaGado(linhasGado(filtroFaz).slice(-12).reverse(), false)}</div>`;
+  <div class="sec">Últimos lançamentos</div><div class="card">${tabelaGado(linhasGadoData(filtroFaz).slice(-12).reverse(), false)}</div>`;
   mudaMov(movGado);
 }
 function mudaFazLanc(v){ fazLanc=v; mudaMov(movGado); }
@@ -988,9 +990,12 @@ async function desfazerGado(){
   try{ await api({a:'apagar', id: ult.id}); toast('Apagado ✔'); await sincronizar(true); ir('gado'); }catch(e){ toast(e.message, 4500); }
 }
 // Código da compra no lançamento: para Hugo e Rui, abre o PDF da compra (v2.33)
-function codCompra(v){ const s=String(v||'').trim(); if(!s) return ''; if(!podeCompras()) return esc(s); const cs=(dados&&dados.compras)||[]; return s.split('/').map(p=>{ p=p.trim(); const c=/^\d{3}(-\d{3})?$/.test(p) && cs.find(x=>x.cod===p && x.pdf); return c?`<a href="#" onclick="verPdfCompra('${p}');return false" style="font-weight:600;white-space:nowrap">📄 ${esc(p)}</a>`:esc(p); }).join(' / '); }
+// A coluna J é texto e pode ter mais de uma compra na célula: "005/014", "010/012/014" (v2.36). "019-020" é uma compra só, com dois códigos.
+function codsCompra(v){ return String(v==null?'':v).split(/[\/,;+]/).map(p=>p.trim().replace(/\s*-\s*/g,'-')).filter(Boolean).map(p=>/^\d{1,3}(-\d{1,3})?$/.test(p) ? p.split('-').map(n=>n.padStart(3,'0')).join('-') : p); }
+function achaCompra(cod){ const cs=(dados&&dados.compras)||[]; return cs.find(x=>x.cod===cod) || (/^\d{3}$/.test(cod) && cs.find(x=>/^\d{3}-\d{3}$/.test(x.cod) && x.cod.split('-').includes(cod))) || null; }
+function codCompra(v){ return codsCompra(v).map(p=>{ const c=podeCompras() && achaCompra(p); return c&&c.pdf ? `<a href="#" onclick="verPdfCompra('${esc(c.cod)}');return false" style="font-weight:600;white-space:nowrap">📄 ${esc(p)}</a>` : `<span style="white-space:nowrap">${esc(p)}</span>`; }).join(' / '); }
 function tabelaGado(rows, comSaldo){
-  return `<table><tr><th>Data</th><th class="n">Machos</th><th class="n">Fêmeas</th>${comSaldo?'<th class="n">Saldo</th>':''}<th>Código</th><th>Observação</th></tr>${rows.map(r=>{ const dm=r[1]-r[3], df=r[2]-r[4]; const c=v=>v?`<b style="color:${v>0?'var(--ok)':'var(--vermelho)'}">${v>0?'+':'−'}${fmt(Math.abs(v))}</b>`:''; return `<tr><td>${br(r[0])}<br><span class="muted" style="font-size:11px">${esc(r[6])}</span></td><td class="n">${c(dm)}</td><td class="n">${c(df)}</td>${comSaldo?`<td class="n">${fmt(r.saldo)}</td>`:''}<td style="font-size:12px;white-space:nowrap">${codCompra(r[7])}</td><td style="font-size:12px">${esc(r[5])}</td></tr>`; }).join('')}</table>`;
+  return `<table><tr><th>Data</th><th class="n">Machos</th><th class="n">Fêmeas</th>${comSaldo?'<th class="n">Saldo</th>':''}<th>Código</th><th>Observação</th></tr>${rows.map(r=>{ const dm=r[1]-r[3], df=r[2]-r[4]; const c=v=>v?`<b style="color:${v>0?'var(--ok)':'var(--vermelho)'}">${v>0?'+':'−'}${fmt(Math.abs(v))}</b>`:''; return `<tr><td>${br(r[0])}<br><span class="muted" style="font-size:11px">${esc(r[6])}</span></td><td class="n">${c(dm)}</td><td class="n">${c(df)}</td>${comSaldo?`<td class="n">${fmt(r.saldo)}</td>`:''}<td style="font-size:12px">${codCompra(r[7])}</td><td style="font-size:12px">${esc(r[5])}</td></tr>`; }).join('')}</table>`;
 }
 function graficoGado(){
   const rows = linhasGado(filtroFaz); if(!rows.length) return '';
@@ -1009,7 +1014,7 @@ function graficoGado(){
   return `<div class="muted" style="font-size:12px"><span style="color:var(--azul)">●</span> Machos <span style="color:var(--rosa)">●</span> Fêmeas</div>`+s;
 }
 function gadoLanc(){
-  const rows = linhasGado(filtroFaz);
+  const rows = linhasGadoData(filtroFaz);
   const meses = [...new Set(rows.map(r=>r[0].slice(0,7)))].sort().reverse();
   if(!mesGado || !meses.includes(mesGado)) mesGado = meses[0];
   let sm=0, sf=0; const lista=[];

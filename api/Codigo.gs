@@ -228,7 +228,8 @@ function loc_(ssId, sh, row, col, n, ignorar) {
 
 /* ---------------- gravações ---------------- */
 
-// CONTROLE GADO > Lançamentos: Data | Ent M | Ent F | Saí M | Saí F | Saldo M | Saldo F | Obs | Fazenda
+// CONTROLE GADO > Lançamentos: Data | Ent M | Ent F | Saí M | Saí F | Saldo M | Saldo F | Obs | Fazenda | Código compra (J, texto: "005" ou "005/014")
+var COL_COD = 10;
 function linhaGado_(data, em, ef, sm, sf, obs, faz) {
   var sh = SpreadsheetApp.openById(IDS.GADO).getSheetByName('Lançamentos');
   var last = ultimaLinha_(sh, 1);
@@ -241,10 +242,11 @@ function linhaGado_(data, em, ef, sm, sf, obs, faz) {
     for (var i = fs.length - 1; i >= 0; i--) {
       if (fs[i][0]) { sh.getRange(ini + i, 6, 1, 2).copyTo(sh.getRange(row, 6, 1, 2), SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false); break; }
     }
-    sh.getRange(last, 1, 1, 9).copyTo(sh.getRange(row, 1, 1, 9), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+    sh.getRange(last, 1, 1, COL_COD).copyTo(sh.getRange(row, 1, 1, COL_COD), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
   }
+  sh.getRange(row, COL_COD).setNumberFormat('@').setValue(''); // lançamento novo não herda código que sobrou na linha
   SpreadsheetApp.flush();
-  return loc_(IDS.GADO, sh, row, 1, 9, [5, 6]); // ignora saldo (muda sozinho)
+  return loc_(IDS.GADO, sh, row, 1, COL_COD, [5, 6, 9]); // ignora saldo (muda sozinho) e código da compra (preenchido depois)
 }
 
 function gado_(d, u) {
@@ -758,15 +760,24 @@ function corrigir_(id, novo, u) {
     if (x.sit !== 'OK') throw new Error('Esse lançamento já foi ' + String(x.sit).toLowerCase());
     if (!x.locs.length) throw new Error('Esse tipo não dá para corrigir pelo app');
     if (x.tipo === 'pesagem') throw new Error('Pesagem não dá para corrigir pelo app: apague e salve de novo, ou corrija na planilha');
+    var cods = x.locs.map(lerCodLoc_); // a linha corrigida continua com o código da compra
     limparLocs_(x.locs);
     var d = novo || x.d;
     var locs = gravar_(x.tipo, d, u, null) || [];
+    locs.forEach(function (l, i) {
+      if (!cods[i] || !ehLanc_(l)) return;
+      SpreadsheetApp.openById(l.ss).getSheetByName(l.aba).getRange(l.linha, COL_COD).setNumberFormat('@').setValue(cods[i]);
+      l.snap[COL_COD - 1] = cods[i];
+    });
     var novoId = id + '-c' + Date.now().toString(36);
     x.log.getRange(x.linha, 8).setValue('CORRIGIDO por ' + u.nome + ' → ' + novoId);
     x.log.appendRow([novoId, x.tipo, u.nome, '', new Date(), JSON.stringify(d), JSON.stringify(locs), 'OK']);
     return { ok: true, id: novoId };
   } finally { lock.releaseLock(); }
 }
+
+function ehLanc_(l) { return l.ss === IDS.GADO && l.aba === 'Lançamentos'; }
+function lerCodLoc_(l) { return ehLanc_(l) ? codLanc_(SpreadsheetApp.openById(l.ss).getSheetByName(l.aba).getRange(l.linha, COL_COD).getValue()) : ''; }
 
 function limparLocs_(locs) {
   // confere antes se as linhas ainda são as mesmas
@@ -779,7 +790,7 @@ function limparLocs_(locs) {
     }
   });
   locs.forEach(function (l) {
-    SpreadsheetApp.openById(l.ss).getSheetByName(l.aba).getRange(l.linha, l.col, 1, l.n).clearContent();
+    SpreadsheetApp.openById(l.ss).getSheetByName(l.aba).getRange(l.linha, l.col, 1, ehLanc_(l) ? Math.max(l.n, COL_COD) : l.n).clearContent(); // nos lançamentos antigos (n = 9) limpa também o código
   });
 }
 
@@ -798,7 +809,7 @@ function dados_(u) {
   for (var i = 1; i < lan.length; i++) {
     var r = lan[i];
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r[0]))) continue;
-    rows.push([r[0], num_(r[1]), num_(r[2]), num_(r[3]), num_(r[4]), String(r[7] || ''), String(r[8] || 'Lorenzetti'), typeof r[9] === 'number' ? ('00' + r[9]).slice(-3) : String(r[9] || '').trim()]);
+    rows.push([r[0], num_(r[1]), num_(r[2]), num_(r[3]), num_(r[4]), String(r[7] || ''), String(r[8] || 'Lorenzetti'), codLanc_(r[9])]);
   }
   out.gado = { lanc: rows };
   if (podeCompras_(u)) { try { out.compras = lerCompras_(gl); } catch (e) { out.compras = []; } }
@@ -1204,6 +1215,8 @@ function testeCompras() { var c = lerCompras_(SpreadsheetApp.openById(IDS.GADO))
 var PES_CAB = ['Código', 'Data', 'Vendedor', 'Destino', 'Grupo', 'Sexo', 'Cabeças', 'Peso total (kg)', 'Média (kg)', 'Arrobas', 'R$/@', 'Valor (R$)', 'Pesado por', 'Pesos (nº:kg)', 'PDF'];
 function podePesagem_(u) { return u && (u.id === 'hugo' || u.id === 'gustavo'); }
 function codCompra_(v) { var c = String(v === null || v === undefined ? '' : v).trim(); return /^\d{1,3}$/.test(c) ? ('00' + c).slice(-3) : c; }
+// código na coluna J dos Lançamentos: um ou mais, separados por barra ("5/14" vira "005/014")
+function codLanc_(v) { return String(v === null || v === undefined ? '' : v).split('/').map(codCompra_).filter(String).join('/'); }
 function ultCompra_(gl) {
   var n = 0;
   ['COMPRAS', 'PESAGENS'].forEach(function (aba) {
