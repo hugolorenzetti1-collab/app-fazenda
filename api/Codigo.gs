@@ -461,7 +461,7 @@ function dados_(u) {
   for (var i = 1; i < lan.length; i++) {
     var r = lan[i];
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r[0]))) continue;
-    rows.push([r[0], num_(r[1]), num_(r[2]), num_(r[3]), num_(r[4]), String(r[7] || ''), String(r[8] || 'Lorenzetti')]);
+    rows.push([r[0], num_(r[1]), num_(r[2]), num_(r[3]), num_(r[4]), String(r[7] || ''), String(r[8] || 'Lorenzetti'), typeof r[9] === 'number' ? ('00' + r[9]).slice(-3) : String(r[9] || '').trim()]);
   }
   out.gado = { lanc: rows };
 
