@@ -112,7 +112,7 @@ table.lis input{padding:9px 6px;text-align:center;min-width:0}
 <script>
 /* ======= configuração ======= */
 const API = 'https://script.google.com/macros/s/AKfycbwY3RA38GPBgCJ4UZjjwriIR1XyGTsPuZ1mBAuUJ_TNuZuF4nQg7P_q68GT8okeYCZd/exec';
-const VERSAO = '2.32';
+const VERSAO = '2.33';
 
 /* ======= estado ======= */
 const LS = {
@@ -976,8 +976,10 @@ async function desfazerGado(){
   if(!confirm('Apagar da planilha: '+resumo(ult)+'?')) return;
   try{ await api({a:'apagar', id: ult.id}); toast('Apagado ✔'); await sincronizar(true); ir('gado'); }catch(e){ toast(e.message, 4500); }
 }
+// Código da compra no lançamento: para Hugo e Rui, abre o PDF da compra (v2.33)
+function codCompra(v){ const s=String(v||'').trim(); if(!s) return ''; if(!podeCompras()) return esc(s); const cs=(dados&&dados.compras)||[]; return s.split('/').map(p=>{ p=p.trim(); const c=/^\d{3}(-\d{3})?$/.test(p) && cs.find(x=>x.cod===p && x.pdf); return c?`<a href="#" onclick="verPdfCompra('${p}');return false" style="font-weight:600;white-space:nowrap">📄 ${esc(p)}</a>`:esc(p); }).join(' / '); }
 function tabelaGado(rows, comSaldo){
-  return `<table><tr><th>Data</th><th class="n">Machos</th><th class="n">Fêmeas</th>${comSaldo?'<th class="n">Saldo</th>':''}<th>Código</th><th>Observação</th></tr>${rows.map(r=>{ const dm=r[1]-r[3], df=r[2]-r[4]; const c=v=>v?`<b style="color:${v>0?'var(--ok)':'var(--vermelho)'}">${v>0?'+':'−'}${fmt(Math.abs(v))}</b>`:''; return `<tr><td>${br(r[0])}<br><span class="muted" style="font-size:11px">${esc(r[6])}</span></td><td class="n">${c(dm)}</td><td class="n">${c(df)}</td>${comSaldo?`<td class="n">${fmt(r.saldo)}</td>`:''}<td style="font-size:12px;white-space:nowrap">${esc(r[7]||'')}</td><td style="font-size:12px">${esc(r[5])}</td></tr>`; }).join('')}</table>`;
+  return `<table><tr><th>Data</th><th class="n">Machos</th><th class="n">Fêmeas</th>${comSaldo?'<th class="n">Saldo</th>':''}<th>Código</th><th>Observação</th></tr>${rows.map(r=>{ const dm=r[1]-r[3], df=r[2]-r[4]; const c=v=>v?`<b style="color:${v>0?'var(--ok)':'var(--vermelho)'}">${v>0?'+':'−'}${fmt(Math.abs(v))}</b>`:''; return `<tr><td>${br(r[0])}<br><span class="muted" style="font-size:11px">${esc(r[6])}</span></td><td class="n">${c(dm)}</td><td class="n">${c(df)}</td>${comSaldo?`<td class="n">${fmt(r.saldo)}</td>`:''}<td style="font-size:12px;white-space:nowrap">${codCompra(r[7])}</td><td style="font-size:12px">${esc(r[5])}</td></tr>`; }).join('')}</table>`;
 }
 function graficoGado(){
   const rows = linhasGado(filtroFaz); if(!rows.length) return '';
