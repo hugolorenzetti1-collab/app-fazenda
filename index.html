@@ -49,6 +49,7 @@ h2{font-size:19px;margin:4px 0 12px}
 h3{font-size:15px;margin:0 0 8px;color:var(--verde)}
 .sec{font-weight:700;color:var(--verde);margin:16px 0 8px;font-size:15px}
 .muted{color:var(--cinza);font-size:14px}
+.chk{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #e9e6dc}.chk input[type=checkbox]{width:26px;height:26px;flex:0 0 auto;accent-color:var(--verde)}.chk input[type=number]{width:84px;text-align:center;flex:0 0 auto}.chk .chkN{flex:1;min-width:0}.chk.feito .chkN b{color:var(--ok)}.chk .chkD{flex:0 0 52px;text-align:right}
 .tag{display:inline-block;border-radius:20px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
 .t-ok{background:#E3F1E7;color:var(--ok)}.t-am{background:#FBF0D3;color:#8a5d00}.t-vm{background:#F9E1DF;color:var(--vermelho)}.t-cz{background:#ECECE8;color:#555}.t-az{background:#E2ECF7;color:var(--azul)}
 table{width:100%;border-collapse:collapse;font-size:14px}
@@ -112,7 +113,7 @@ table.lis input{padding:9px 6px;text-align:center;min-width:0}
 <script>
 /* ======= configuração ======= */
 const API = 'https://script.google.com/macros/s/AKfycbwY3RA38GPBgCJ4UZjjwriIR1XyGTsPuZ1mBAuUJ_TNuZuF4nQg7P_q68GT8okeYCZd/exec';
-const VERSAO = '2.36';
+const VERSAO = '2.37';
 
 /* ======= estado ======= */
 const LS = {
@@ -1098,8 +1099,11 @@ function graficoChuva(){
 function salvaChuva(){ const d={data:val('fData'),mm:val('fMm'),obs:val('fObs')}; if(d.mm==='') return toast('Informe os mm'); lancar('chuva',d); salvo(1); }
 
 /* =================== CONTAGEM =================== */
-TELAS.contagem = () => {
-  app.innerHTML = `${semDados()}<h2>Contagem</h2><div class="card">
+let abaCont = 'um';
+TELAS.contagem = (aba) => {
+  if(aba) abaCont = aba;
+  if(abaCont==='lista') return contLista();
+  app.innerHTML = `${semDados()}<h2>Contagem</h2>${abas('abCont',[['um','Um local'],['lista','Checklist']],abaCont,'TELAS.contagem')}<div class="card">
     <label>Fazenda</label><select id="fFaz">${opts(FAZENDAS, fazenda)}</select>
     <label>Local</label><select id="fLocal" onchange="contLocal()">${opts(locaisTodos())}</select>
     <div class="status" id="esp"></div>
@@ -1154,6 +1158,63 @@ function salvaContagem(){
   if(para){ d.para=para; d.de = I.tipo==='rot' ? I.atual : I.pasto; }
   lancar('contagem',d); salvo(1);
 }
+
+/* ---- Checklist de contagem (v2.37): todas as baias e módulos numa lista só; fica guardado no aparelho ---- */
+let CHK = [];
+const chkGet = () => { const c = LS.get('chk', null); return c && c.itens ? c : {itens:{}, extras:[]}; };
+const chkSet = c => LS.set('chk', c);
+function chkLinhas(){
+  const L = [];
+  if(!dados) return L;
+  dados.semi.pastos.forEach(p=>L.push({k:'Pasto '+p.pasto, nome:'Baia '+p.pasto, esp:+p.bois||0, g:'tip'}));
+  modulos().forEach(m=>{ const lote=dados.rot.lotes[m.n]||[], c=calcModulo(m,dados.rot.datas,dados.rot.lotes);
+    L.push({k:'Módulo '+m.n, nome:'Módulo '+m.n+(c&&c.pastoAtual?' · '+c.pastoAtual.nome:''), esp:lote.reduce((s,x)=>s+(+x.cabecas||0),0), g:'rot', cats:lote,
+      det:lote.map(x=>fmt(x.cabecas)+' '+String(x.categoria||'').trim().toLowerCase()).join(' + ')}); });
+  return L;
+}
+const chkEsp = (l, it) => it && it.env && it.e!=null ? it.e : l.esp;
+function chkTag(esp, v){ if(v===''||v==null) return ''; const d=(+v)-esp; return d===0 ? '<span class="tag t-ok">bate</span>' : `<span class="tag t-vm">${d>0?'+':''}${d}</span>`; }
+function chkLinha(l, i, c){ const it=c.itens[l.k]||{};
+  return `<div class="chk${it.ok?' feito':''}" id="chkL${i}"><input type="checkbox" ${it.ok?'checked':''} onchange="chkOk(${i},this.checked)"><div class="chkN"><b>${esc(l.nome)}</b><br><span class="muted" style="font-size:13px">planilha ${fmt(chkEsp(l,it))}${l.det&&l.cats.length>1?' ('+esc(l.det)+')':''}</span></div><input type="number" inputmode="numeric" placeholder="cab." value="${it.c!=null?esc(String(it.c)):''}" oninput="chkNum(${i},this.value)"><span class="chkD" id="chkD${i}">${chkTag(chkEsp(l,it),it.c)}</span></div>`; }
+function contLista(){
+  const c=chkGet(); CHK=chkLinhas();
+  const bloco=(g,tit)=>{ const com=[], sem=[]; CHK.forEach((l,i)=>{ if(l.g!==g) return; const it=c.itens[l.k]||{}; (l.esp>0||it.ok||(it.c!=null&&it.c!=='')?com:sem).push(chkLinha(l,i,c)); });
+    return `<div class="card"><h3>${tit}</h3>${com.join('')||'<div class="muted">Nenhum com gado na planilha.</div>'}${sem.length?`<details style="margin-top:10px"><summary class="muted">Vazios na planilha (${sem.length})</summary>${sem.join('')}</details>`:''}</div>`; };
+  app.innerHTML = `${semDados()}<h2>Contagem</h2>${abas('abCont',[['um','Um local'],['lista','Checklist']],abaCont,'TELAS.contagem')}
+    <div class="kpis" id="chkTot"></div>
+    ${bloco('tip','Baias da TIP')}${bloco('rot','Rotacionado')}
+    <div class="card"><h3>Outros locais</h3><div id="chkExt"></div><div class="linha" style="margin-top:10px"><input id="chkNovo" placeholder="Nome do local (ex.: Curral, Pasto 7)" style="flex:1;min-width:150px"><button class="btn" onclick="chkAdd()">Adicionar</button></div></div>
+    <div class="card"><button class="btn prim full" onclick="chkEnvia()">Compartilhar resumo</button><div style="height:10px"></div><button class="btn full" onclick="chkLancar()">Lançar as contagens na planilha</button><div style="height:10px"></div><button class="btn full" onclick="chkLimpa()">Começar de novo</button>
+    <div class="status">O checklist fica guardado neste aparelho, mesmo sem internet. Só vai para a planilha se você tocar em "Lançar".</div></div>`;
+  chkExtras(); chkTotais();
+}
+function chkExtras(){ const c=chkGet(); $('#chkExt').innerHTML = c.extras.length ? c.extras.map((e,j)=>`<div class="chk feito"><div class="chkN"><b>${esc(e.n)}</b></div><input type="number" inputmode="numeric" placeholder="cab." value="${e.c!=null?esc(String(e.c)):''}" oninput="chkExtNum(${j},this.value)"><button class="btn" style="padding:8px 10px" onclick="chkExtDel(${j})">✕</button></div>`).join('') : '<div class="muted">Gado fora das baias e dos módulos: curral, pasto solto, enfermaria.</div>'; }
+function chkTotais(){ const c=chkGet(); let esp=0, cont=0, espC=0, ok=0, com=0;
+  CHK.forEach(l=>{ const it=c.itens[l.k]||{}, e=chkEsp(l,it); esp+=e; if(e>0) com++; if(it.ok) ok++; if(it.c!=null&&it.c!==''){ cont+=+it.c||0; espC+=e; } });
+  const ext=c.extras.reduce((s,e)=>s+(+e.c||0),0); cont+=ext; const d=cont-espC-0;
+  $('#chkTot').innerHTML = kpi('Planilha',fmt(esp))+kpi('Contado',fmt(cont))+kpi('Diferença', (d>0?'+':'')+fmt(d), d===0?'':'vm')+kpi('Conferidos',ok+' de '+com);
+}
+function chkNum(i,v){ const c=chkGet(), l=CHK[i], it=c.itens[l.k]||(c.itens[l.k]={}); it.c = v===''?'':+v; if(v!=='') it.ok=true; if(!it.env) it.e=l.esp; chkSet(c);
+  $('#chkD'+i).innerHTML=chkTag(chkEsp(l,it),it.c); const el=$('#chkL'+i); el.classList.toggle('feito',!!it.ok); el.querySelector('input[type=checkbox]').checked=!!it.ok; chkTotais(); }
+function chkOk(i,on){ const c=chkGet(), l=CHK[i], it=c.itens[l.k]||(c.itens[l.k]={}); it.ok=on; chkSet(c); $('#chkL'+i).classList.toggle('feito',on); chkTotais(); }
+function chkAdd(){ const n=String(val('chkNovo')||'').trim(); if(!n) return toast('Digite o nome do local'); const c=chkGet(); c.extras.push({n,c:''}); chkSet(c); $('#chkNovo').value=''; chkExtras(); }
+function chkExtNum(j,v){ const c=chkGet(); c.extras[j].c = v===''?'':+v; chkSet(c); chkTotais(); }
+function chkExtDel(j){ const c=chkGet(); c.extras.splice(j,1); chkSet(c); chkExtras(); chkTotais(); }
+function chkLimpa(){ if(!confirm('Apagar tudo o que foi marcado no checklist?')) return; chkSet({itens:{},extras:[]}); contLista(); }
+function chkTexto(){ const c=chkGet(); let esp=0, cont=0, espC=0; const o=['Contagem '+new Date().toLocaleDateString('pt-BR')+' — '+fazenda];
+  [['tip','TIP'],['rot','ROTACIONADO']].forEach(([g,t])=>{ const ls=CHK.filter(l=>l.g===g && (l.esp>0 || (c.itens[l.k]&&c.itens[l.k].c!=null&&c.itens[l.k].c!==''))); if(!ls.length) return; o.push('', t);
+    ls.forEach(l=>{ const it=c.itens[l.k]||{}, tem=it.c!=null&&it.c!=='', e=chkEsp(l,it); esp+=e; if(tem){ cont+=+it.c||0; espC+=e; } const d=tem?(+it.c)-e:0;
+      o.push(l.nome+': '+(tem? it.c+' (planilha '+e+(d? ', '+(d>0?'+':'')+d : ', bate')+')' : 'não contado (planilha '+e+')')); }); });
+  if(c.extras.length){ o.push('', 'OUTROS'); c.extras.forEach(e=>{ cont+=+e.c||0; o.push(e.n+': '+(e.c===''||e.c==null?'—':e.c)); }); }
+  o.push('', 'Planilha: '+esp, 'Contado: '+cont, 'Diferença nos locais contados: '+((cont-espC)>0?'+':'')+(cont-espC)); return o.join('\n'); }
+async function chkEnvia(){ const t=chkTexto(); try{ if(navigator.share){ await navigator.share({text:t}); return; } }catch(e){ if(e && e.name==='AbortError') return; }
+  try{ await navigator.clipboard.writeText(t); toast('Resumo copiado'); }catch(e){ prompt('Copie o resumo:', t); } }
+function chkLancar(){ const c=chkGet(), ls=CHK.filter(l=>{ const it=c.itens[l.k]; return it && it.c!=null && it.c!=='' && !it.env && !(l.cats && l.cats.length>1); });
+  const pula=CHK.filter(l=>{ const it=c.itens[l.k]; return it && it.c!=null && it.c!=='' && l.cats && l.cats.length>1; });
+  if(!ls.length) return toast(pula.length?'Módulos com mais de uma categoria: lance pela aba "Um local"':'Nada novo para lançar');
+  if(!confirm('Lançar '+ls.length+' contagem(ns)? O número contado passa a valer na planilha de cada baia ou módulo.'+(pula.length?'\n\nFicam de fora (mais de uma categoria, lance em "Um local"): '+pula.map(l=>l.nome).join(', '):''))) return;
+  const hj=new Date(), data=hj.getFullYear()+'-'+String(hj.getMonth()+1).padStart(2,'0')+'-'+String(hj.getDate()).padStart(2,'0');
+  ls.forEach(l=>{ lancar('contagem',{fazenda, local:l.k, cabecas:+c.itens[l.k].c, data, obs:'checklist'}); c.itens[l.k].env=true; }); chkSet(c); salvo(ls.length,'contagem'); }
 
 /* =================== BEBEDOURO =================== */
 const limBeb = l => { const R = dados && dados.regras || {}; return /^Módulo /.test(l||'') ? (R.bebedouro_rot ? R.bebedouro_rot.limite : 30) : (R.bebedouro ? R.bebedouro.limite : 7); };
