@@ -113,7 +113,7 @@ table.lis input{padding:9px 6px;text-align:center;min-width:0}
 <script>
 /* ======= configuração ======= */
 const API = 'https://script.google.com/macros/s/AKfycbwY3RA38GPBgCJ4UZjjwriIR1XyGTsPuZ1mBAuUJ_TNuZuF4nQg7P_q68GT8okeYCZd/exec';
-const VERSAO = '2.37';
+const VERSAO = '2.38';
 
 /* ======= estado ======= */
 const LS = {
@@ -237,9 +237,10 @@ APLICA.contagem = (D,d) => { D.contagens.unshift({data:d.data,local:d.local,cab:
         if(idx>=0){ Object.keys(D.rot.datas).forEach(k=>{ const s=k.split('||'); if(s[0]===n && ordem.indexOf(s[1])>=idx) delete D.rot.datas[k]; }); D.rot.datas[n+'||'+d.para]=d.data; } } }
   }catch(e){} };
 APLICA.tarefa = (D,d) => { D.tarefas = D.tarefas||[]; const ag = new Date().toISOString().slice(0,16), t = D.tarefas.find(x=>x.id===d.tid);
-  if(d.acao==='nova'){ if(!t) D.tarefas.push({id:d.tid,criada:ag,por:user.nome,titulo:d.titulo,local:d.local||'',prazo:d.prazo||'',prio:d.prio||'Normal',status:'A fazer',atu:ag,atuPor:user.nome,obs:'',feita:'',foto:d.foto?'fila':'',fotoFeito:'',cod:''}); return; }
+  if(d.acao==='nova'){ if(!t) D.tarefas.push({id:d.tid,criada:ag,por:user.nome,titulo:d.titulo,local:d.local||'',prazo:d.prazo||'',prio:d.prio||'Normal',status:'A fazer',atu:ag,atuPor:user.nome,obs:'',feita:'',foto:d.foto?'fila':'',fotoFeito:'',cod:'',cat:d.cat||'',mod:d.mod||''}); return; }
   if(!t) return;
   if(d.acao==='excluir'){ D.tarefas = D.tarefas.filter(x=>x.id!==d.tid); return; }
+  if(d.acao==='editar'){ Object.assign(t,{titulo:d.titulo,local:d.local||'',prazo:d.prazo||'',prio:d.prio||'Normal',cat:d.cat||'',mod:d.mod||''}); return; }
   if(d.acao==='status'){ t.status=d.status; t.atu=ag; t.atuPor=user.nome; if(d.obs!=null) t.obs=d.obs; t.feita = d.status==='Feito'?ag:''; if(d.foto && d.status==='Feito') t.fotoFeito='fila'; } };
 APLICA.bebedouro = (D,d) => { const u=D.bebedouros[d.local]; if(!u||u.data<=d.data) D.bebedouros[d.local]={data:d.data,obs:d.obs}; D.bebHist.unshift({data:d.data,local:d.local,user:user.nome}); };
 APLICA.cocho = (D,d) => { D.ultCocho[d.modulo]={data:d.data,produto:d.produto,sacos:+d.sacos,kg:+d.kg}; D.cochoHist.unshift({data:d.data,modulo:d.modulo,pasto:d.pasto,produto:d.produto,sacos:+d.sacos,kg:+d.kg}); };
@@ -1434,7 +1435,7 @@ function resumo(x){ const d=x.d||{}; const mf=()=>[(+d.machos?d.machos+' M':''),
   case 'maquina': return d.maquina+' · '+d.tipo;
   case 'medicao': return d.pasto+' · '+d.altura+' cm';
   case 'pasto': return (d.novo?'Novo pasto ':'Pasto ')+d.nome+' → '+(+d.modulo>0?'módulo '+d.modulo:'sem módulo');
-  case 'tarefa': return (d.acao==='nova' ? 'Nova: '+d.titulo : d.acao==='excluir' ? 'Excluiu: '+(d.titulo||'') : ((d.titulo||'')+' → '+d.status))+(d.foto?' 📷':'');
+  case 'tarefa': return (d.acao==='nova' ? 'Nova: '+d.titulo : d.acao==='excluir' ? 'Excluiu: '+(d.titulo||'') : d.acao==='editar' ? 'Editou: '+(d.titulo||'') : ((d.titulo||'')+' → '+d.status))+(d.foto?' 📷':'');
   case 'insumo': return (d.classe==='adu'?'Adubo':'Defensivo')+' · '+d.pasto+(d.tipoA?' ('+d.tipoA.toLowerCase()+')':'')+' · '+(d.prods||[]).map(p=>p.produto+' '+p.dose+' '+p.un).join(' + ')+(d.aplic?' · aplicou '+d.aplic:'');
   case 'insumo_ent': return (d.mov==='ACERTO'?'Acerto: ':'Compra: ')+d.produto+' '+(d.qtd>0?'+':'')+d.qtd+' '+(d.un||'')+(d.nf?' · NF '+d.nf:'')+(d.empresa?' · '+d.empresa:'');
   case 'insumo_prod': return 'Produto '+d.nome+(d.ativo===false?' (oculto)':'');
@@ -1442,6 +1443,26 @@ function resumo(x){ const d=x.d||{}; const mf=()=>[(+d.machos?d.machos+' M':''),
   case 'maq_nova': return d.nome; } return ''; }
 /* =================== TAREFAS (quadro A fazer / Fazendo / Feito) =================== */
 let abaTar = 'A fazer', tarNova = false, tarConc = '', tarFoto = null;
+// v2.38: categoria e módulo da tarefa, filtros e edição.
+const TAR_CATS = ['Cerca','Pulverizador','Empreita','Gado','Pá carregadeira','Águas','Zeladoria','Manutenção de máquinas'];
+let tarF = {mod:'', cat:''}, tarEd = '';
+const tarNorm = s => String(s||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/PASTO|[^A-Z0-9]/g,'');
+function tarModDe(local){ const k = tarNorm(local); if(!k) return ''; for(const m of modulos()) if(m.pastos.some(p=>tarNorm(p[0])===k)) return String(m.n); return ''; }
+const tarModNome = v => v==='TIP' ? 'TIP / fora do rotacionado' : v ? 'Módulo '+v : '';
+function tarModOps(sel, vazio, sem){ return `<option value="">${vazio}</option>`+opts(modulos().map(m=>[String(m.n),'Módulo '+m.n]).concat([['TIP','TIP / fora do rotacionado']]).concat(sem?[['-',sem]]:[]), sel||'\u0000'); }
+function tarCatOps(sel, vazio, sem){ return `<option value="">${vazio}</option>`+opts(TAR_CATS.map(c=>[c,c]).concat(sem?[['-',sem]]:[]), sel||'\u0000'); }
+function tarLocalMuda(){ const s = $('#tMod'); if(s && !s.value){ const m = tarModDe(val('tLocal')); if(m) s.value = m; } }
+function tarForm(t){ const e = !!t; t = t||{};
+  return `<div class="card">${e?`<div class="muted" style="font-size:12px;font-weight:700;letter-spacing:.5px">Editar ${esc(t.cod||'tarefa')}</div>`:''}<label>Serviço</label><textarea id="tTit" rows="2" style="width:100%" placeholder="O que é para fazer">${esc(t.titulo||'')}</textarea>
+      <label>Local / pasto</label><input id="tLocal" placeholder="Ex.: Pasto 21, curral, sede" value="${esc(t.local||'')}" onchange="tarLocalMuda()">
+      <label>Módulo</label><select id="tMod">${tarModOps(t.mod, 'Sem módulo')}</select>
+      <label>Categoria</label><select id="tCat">${tarCatOps(t.cat, 'Sem categoria')}</select>
+      <label>Prazo (opcional)</label><input type="date" id="tPrazo" value="${esc(t.prazo||'')}">
+      ${e?'':tarCampoFoto('Foto (opcional)')}
+      <label>Prioridade</label>${seg('tPrio',[['Normal','Normal'],['Urgente','Urgente']],t.prio==='Urgente'?'Urgente':'Normal')}
+      <div class="linha" style="margin-top:12px"><button class="btn prim" onclick="${e?`tarEdita('${t.id}')`:'tarSalva()'}">${e?'Salvar alteração':'Salvar tarefa'}</button><button class="btn" onclick="tarNova=false;tarEd='';ir('tarefas')">Cancelar</button></div></div>`; }
+function tarEdita(id){ const titulo = ($('#tTit').value||'').trim(); if(!titulo) return toast('Escreva o serviço');
+  if(!lancar('tarefa',{acao:'editar',tid:id,titulo,local:val('tLocal'),prazo:val('tPrazo'),prio:val('tPrio'),cat:val('tCat'),mod:val('tMod')})) return; tarEd=''; salvo(1,'tarefas'); }
 function tarPegaFoto(inp){ const f = inp.files && inp.files[0]; if(!f) return; const img = new Image(), url = URL.createObjectURL(f);
   img.onload = () => { const max=1024, k=Math.min(1, max/Math.max(img.width,img.height)), c=document.createElement('canvas'); c.width=Math.round(img.width*k); c.height=Math.round(img.height*k); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
     tarFoto = c.toDataURL('image/jpeg',0.6); const p=$('#tFotoPrev'); if(p){ p.src=tarFoto; p.classList.remove('oculto'); } URL.revokeObjectURL(url); };
@@ -1455,32 +1476,30 @@ function tarOrdem(a,b){ const u = x=>x.prio==='Urgente'?0:1; return u(a)-u(b) ||
 TELAS.tarefas = (aba) => {
   if(!dados){ app.innerHTML=semDados(); return; }
   if(aba) abaTar = aba;
-  const T = dados.tarefas||[], H = hojeISO(), n = s => T.filter(t=>t.status===s).length;
+  const fl = (f,v) => !f || (f==='-' ? !v : v===f);
+  const T = (dados.tarefas||[]).filter(t=>fl(tarF.mod,t.mod) && fl(tarF.cat,t.cat)), H = hojeISO(), n = s => T.filter(t=>t.status===s).length;
   const L = [['A fazer','A fazer ('+n('A fazer')+')'],['Fazendo','Fazendo ('+n('Fazendo')+')'],['Feito','Feito ('+n('Feito')+')']];
   const lista = T.filter(t=>t.status===abaTar).sort(abaTar==='Feito' ? (a,b)=>(b.feita||'').localeCompare(a.feita||'') : tarOrdem);
   const cartao = t => { const atr = t.prazo && t.prazo<H && t.status!=='Feito', hj = t.prazo===H && t.status!=='Feito', pode = user.admin || t.por===user.nome;
+    if(tarEd===t.id) return tarForm(t);
     return `<div class="card" style="${t.prio==='Urgente'&&t.status!=='Feito'?'border-left:5px solid var(--vermelho)':''}">
       <div class="muted" style="font-size:12px;font-weight:700;letter-spacing:.5px">${t.cod?esc(t.cod):'FL-… (código sai ao sincronizar)'}</div>
       <div style="font-weight:700;font-size:16px;white-space:pre-wrap">${esc(t.titulo)}</div>
-      <div class="linha" style="margin-top:6px;gap:6px">${t.prio==='Urgente'?'<span class="tag t-vm">Urgente</span>':''}${t.prazo?`<span class="tag ${atr?'t-vm':hj?'t-am':'t-cz'}">${atr?'Atrasada · ':hj?'Hoje · ':'Até '}${br(t.prazo)}</span>`:''}${t.local?`<span class="tag t-az">${esc(t.local)}</span>`:''}</div>
+      <div class="linha" style="margin-top:6px;gap:6px">${t.prio==='Urgente'?'<span class="tag t-vm">Urgente</span>':''}${t.prazo?`<span class="tag ${atr?'t-vm':hj?'t-am':'t-cz'}">${atr?'Atrasada · ':hj?'Hoje · ':'Até '}${br(t.prazo)}</span>`:''}${t.local?`<span class="tag t-az">${esc(t.local)}</span>`:''}${t.mod?`<span class="tag t-cz">${t.mod==='TIP'?'TIP':'Módulo '+esc(t.mod)}</span>`:''}${t.cat?`<span class="tag t-cz">${esc(t.cat)}</span>`:''}</div>
       <div class="muted" style="font-size:12px;margin-top:6px">Passada por ${esc(t.por)} em ${br(t.criada)}${t.status==='Fazendo'?` · começou ${esc(t.atuPor)} em ${br(t.atu)}`:''}${t.status==='Feito'?` · feita por ${esc(t.atuPor)} em ${br(t.feita||t.atu)}`:''}</div>
       ${t.obs?`<div class="status" style="margin-top:6px">Obs.: ${esc(t.obs)}</div>`:''}
       ${t.foto||t.fotoFeito?`<div class="linha" style="margin-top:8px;gap:6px">${tarBtFoto(t.foto,'Foto do serviço')}${tarBtFoto(t.fotoFeito,'Foto do feito')}</div>`:''}
       ${tarConc===t.id ? `<label>Observação (opcional)</label><input id="tObs" placeholder="Ex.: troquei 3 lascas">${tarCampoFoto('Foto do serviço pronto (opcional)')}<div class="linha" style="margin-top:8px"><button class="btn prim" onclick="tarStatus('${t.id}','Feito',1)">✔ Confirmar feito</button><button class="btn" onclick="tarConc='';TELAS.tarefas()">Cancelar</button></div>`
-      : `<div class="linha" style="margin-top:10px">${t.status==='A fazer'?`<button class="btn peq" onclick="tarStatus('${t.id}','Fazendo')">▶ Começar</button>`:''}${t.status!=='Feito'?`<button class="btn peq prim" onclick="tarFoto=null;tarConc='${t.id}';TELAS.tarefas()">✔ Feito</button>`:''}${t.status==='Fazendo'?`<button class="btn peq" onclick="tarStatus('${t.id}','A fazer')">↩ Voltar</button>`:''}${t.status==='Feito'?`<button class="btn peq" onclick="tarStatus('${t.id}','A fazer')">↩ Reabrir</button>`:''}${pode?`<button class="btn peq" style="margin-left:auto;border-color:var(--borda);color:#777" onclick="tarExcluir('${t.id}',this)">Excluir</button>`:''}</div>`}
+      : `<div class="linha" style="margin-top:10px">${t.status==='A fazer'?`<button class="btn peq" onclick="tarStatus('${t.id}','Fazendo')">▶ Começar</button>`:''}${t.status!=='Feito'?`<button class="btn peq prim" onclick="tarFoto=null;tarConc='${t.id}';TELAS.tarefas()">✔ Feito</button>`:''}${t.status==='Fazendo'?`<button class="btn peq" onclick="tarStatus('${t.id}','A fazer')">↩ Voltar</button>`:''}${t.status==='Feito'?`<button class="btn peq" onclick="tarStatus('${t.id}','A fazer')">↩ Reabrir</button>`:''}<button class="btn peq" style="margin-left:auto" onclick="tarNova=false;tarConc='';tarFoto=null;tarEd='${t.id}';TELAS.tarefas()">✎ Editar</button>${pode?`<button class="btn peq" style="border-color:var(--borda);color:#777" onclick="tarExcluir('${t.id}',this)">Excluir</button>`:''}</div>`}
     </div>`; };
-  app.innerHTML = `<h2>Tarefas</h2>${tarNova ? `<div class="card"><label>Serviço</label><textarea id="tTit" rows="2" style="width:100%" placeholder="O que é para fazer"></textarea>
-      <label>Local / pasto</label><input id="tLocal" placeholder="Ex.: Pasto 21, curral, sede">
-      <label>Prazo (opcional)</label><input type="date" id="tPrazo">
-      ${tarCampoFoto('Foto (opcional)')}
-      <label>Prioridade</label>${seg('tPrio',[['Normal','Normal'],['Urgente','Urgente']],'Normal')}
-      <div class="linha" style="margin-top:12px"><button class="btn prim" onclick="tarSalva()">Salvar tarefa</button><button class="btn" onclick="tarNova=false;ir('tarefas')">Cancelar</button></div></div>`
-    : `<button class="btn prim full" style="margin-bottom:12px" onclick="tarFoto=null;tarNova=true;ir('tarefas')">+ Nova tarefa</button>`}
+  app.innerHTML = `<h2>Tarefas</h2>${tarNova ? tarForm()
+    : `<button class="btn prim full" style="margin-bottom:12px" onclick="tarFoto=null;tarEd='';tarNova=true;ir('tarefas')">+ Nova tarefa</button>`}
+    <div class="linha" style="gap:8px;margin-bottom:10px;flex-wrap:nowrap"><select style="flex:1;min-width:0" onchange="tarF.mod=this.value;tarEd='';TELAS.tarefas()">${tarModOps(tarF.mod,'Todos os módulos','Sem módulo')}</select><select style="flex:1;min-width:0" onchange="tarF.cat=this.value;tarEd='';TELAS.tarefas()">${tarCatOps(tarF.cat,'Todas as categorias','Sem categoria')}</select></div>
     ${abas('abT',L,abaTar,'')}${lista.length ? lista.map(cartao).join('') : `<p class="muted" style="text-align:center;margin-top:24px">${abaTar==='Feito'?'Nenhuma tarefa concluída nos últimos 30 dias.':'Nada aqui.'}</p>`}`;
-  document.querySelectorAll('#abT button').forEach((b,i)=>b.onclick=()=>{ tarConc=''; ir('tarefas',L[i][0]); });
+  document.querySelectorAll('#abT button').forEach((b,i)=>b.onclick=()=>{ tarConc=''; tarEd=''; ir('tarefas',L[i][0]); });
 };
 function tarSalva(){ const titulo = ($('#tTit').value||'').trim(); if(!titulo) return toast('Escreva o serviço');
-  const d = {acao:'nova',tid:uid(),titulo,local:val('tLocal'),prazo:val('tPrazo'),prio:val('tPrio')}; if(tarFoto) d.foto = tarFoto;
+  const d = {acao:'nova',tid:uid(),titulo,local:val('tLocal'),prazo:val('tPrazo'),prio:val('tPrio'),cat:val('tCat'),mod:val('tMod')}; if(tarFoto) d.foto = tarFoto;
   if(!lancar('tarefa',d)) return;
   tarFoto=null; tarNova=false; abaTar='A fazer'; salvo(1,'tarefas'); }
 function tarStatus(id, status, comObs){ const t = (dados.tarefas||[]).find(x=>x.id===id); if(!t) return;
