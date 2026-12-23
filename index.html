@@ -113,7 +113,7 @@ table.lis input{padding:9px 6px;text-align:center;min-width:0}
 <script>
 /* ======= configuração ======= */
 const API = 'https://script.google.com/macros/s/AKfycbwY3RA38GPBgCJ4UZjjwriIR1XyGTsPuZ1mBAuUJ_TNuZuF4nQg7P_q68GT8okeYCZd/exec';
-const VERSAO = '2.38';
+const VERSAO = '2.39';
 
 /* ======= estado ======= */
 const LS = {
@@ -1445,7 +1445,7 @@ function resumo(x){ const d=x.d||{}; const mf=()=>[(+d.machos?d.machos+' M':''),
 let abaTar = 'A fazer', tarNova = false, tarConc = '', tarFoto = null;
 // v2.38: categoria e módulo da tarefa, filtros e edição.
 const TAR_CATS = ['Cerca','Pulverizador','Empreita','Gado','Pá carregadeira','Águas','Zeladoria','Manutenção de máquinas'];
-let tarF = {mod:'', cat:''}, tarEd = '';
+let tarF = {mod:'', cat:'', urg:false}, tarEd = '';
 const tarNorm = s => String(s||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/PASTO|[^A-Z0-9]/g,'');
 function tarModDe(local){ const k = tarNorm(local); if(!k) return ''; for(const m of modulos()) if(m.pastos.some(p=>tarNorm(p[0])===k)) return String(m.n); return ''; }
 const tarModNome = v => v==='TIP' ? 'TIP / fora do rotacionado' : v ? 'Módulo '+v : '';
@@ -1477,7 +1477,7 @@ TELAS.tarefas = (aba) => {
   if(!dados){ app.innerHTML=semDados(); return; }
   if(aba) abaTar = aba;
   const fl = (f,v) => !f || (f==='-' ? !v : v===f);
-  const T = (dados.tarefas||[]).filter(t=>fl(tarF.mod,t.mod) && fl(tarF.cat,t.cat)), H = hojeISO(), n = s => T.filter(t=>t.status===s).length;
+  const T = (dados.tarefas||[]).filter(t=>fl(tarF.mod,t.mod) && fl(tarF.cat,t.cat) && (!tarF.urg || t.prio==='Urgente')), H = hojeISO(), n = s => T.filter(t=>t.status===s).length;
   const L = [['A fazer','A fazer ('+n('A fazer')+')'],['Fazendo','Fazendo ('+n('Fazendo')+')'],['Feito','Feito ('+n('Feito')+')']];
   const lista = T.filter(t=>t.status===abaTar).sort(abaTar==='Feito' ? (a,b)=>(b.feita||'').localeCompare(a.feita||'') : tarOrdem);
   const cartao = t => { const atr = t.prazo && t.prazo<H && t.status!=='Feito', hj = t.prazo===H && t.status!=='Feito', pode = user.admin || t.por===user.nome;
@@ -1495,6 +1495,7 @@ TELAS.tarefas = (aba) => {
   app.innerHTML = `<h2>Tarefas</h2>${tarNova ? tarForm()
     : `<button class="btn prim full" style="margin-bottom:12px" onclick="tarFoto=null;tarEd='';tarNova=true;ir('tarefas')">+ Nova tarefa</button>`}
     <div class="linha" style="gap:8px;margin-bottom:10px;flex-wrap:nowrap"><select style="flex:1;min-width:0" onchange="tarF.mod=this.value;tarEd='';TELAS.tarefas()">${tarModOps(tarF.mod,'Todos os módulos','Sem módulo')}</select><select style="flex:1;min-width:0" onchange="tarF.cat=this.value;tarEd='';TELAS.tarefas()">${tarCatOps(tarF.cat,'Todas as categorias','Sem categoria')}</select></div>
+    <button class="btn peq ${tarF.urg?'prim':''}" style="margin-bottom:10px" onclick="tarF.urg=!tarF.urg;tarEd='';TELAS.tarefas()">${tarF.urg?'✓ Só urgentes':'Só urgentes'}</button>
     ${abas('abT',L,abaTar,'')}${lista.length ? lista.map(cartao).join('') : `<p class="muted" style="text-align:center;margin-top:24px">${abaTar==='Feito'?'Nenhuma tarefa concluída nos últimos 30 dias.':'Nada aqui.'}</p>`}`;
   document.querySelectorAll('#abT button').forEach((b,i)=>b.onclick=()=>{ tarConc=''; tarEd=''; ir('tarefas',L[i][0]); });
 };
