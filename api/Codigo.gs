@@ -1254,6 +1254,7 @@ function pesagem_(d, u, pdf) {
     valor += v;
     var row = ultimaLinha_(sh, 1) + 1;
     sh.getRange(row, 1).setNumberFormat('@');
+    sh.getRange(row, 14).setNumberFormat('@'); // "1:455" não pode virar hora
     sh.getRange(row, 1, 1, PES_CAB.length).setValues([[cod, data, vend, dest, gs.length > 1 ? i + 1 : 1, g.sexo === 'F' ? 'Fêmeas' : 'Machos', g.pesos.length,
       kg, Math.round(kg / g.pesos.length * 100) / 100, Math.round(arr * 100) / 100, num_(g.preco), Math.round(v * 100) / 100, quem,
       g.pesos.map(function (p) { return p[0] + ':' + p[1]; }).join('; '), url]]);
