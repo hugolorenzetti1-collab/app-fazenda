@@ -113,7 +113,7 @@ table.lis input{padding:9px 6px;text-align:center;min-width:0}
 <script>
 /* ======= configuração ======= */
 const API = 'https://script.google.com/macros/s/AKfycbwY3RA38GPBgCJ4UZjjwriIR1XyGTsPuZ1mBAuUJ_TNuZuF4nQg7P_q68GT8okeYCZd/exec';
-const VERSAO = '2.40';
+const VERSAO = '2.41';
 
 /* ======= estado ======= */
 const LS = {
@@ -1577,9 +1577,11 @@ let abaPainel='geral';
 TELAS.painel = (aba) => {
   if(!dados){ app.innerHTML=semDados(); return; }
   if(aba) abaPainel=aba;
-  const L=[['geral','Geral'],['reb','Rebanho'],['gado','Gado'],['trato','Trato'],['rot','Rotacionado'],['chuva','Chuva'],['beb','Bebedouro'],['cocho','Cocho/sal'],['maq','Máquinas'],['def','Defensivos'],['adu','Adubos']];
+  const L=[['geral','Geral'],['reb','Rebanho'],['gado','Gado'],['trato','Trato'],['rot','Rotacionado'],['chuva','Chuva'],['beb','Bebedouro'],['cocho','Cocho/sal'],['maq','Máquinas'],['def','Defensivos'],['adu','Adubos'],['morte','Mortes'],['cont','Contagens'],['tar','Tarefas']].concat(podeCompras()?[['comp','Compras']]:[]);
+  if(!L.some(x=>x[0]===abaPainel)) abaPainel='geral';
   app.innerHTML = abas('abP',L,abaPainel,'') + '<div id="painelC"></div>';
   document.querySelectorAll('#abP button').forEach((b,i)=>b.onclick=()=>ir('painel',L[i][0]));
+  const on = $('#abP .on'); if(on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - 16; // são 15 abas: deixa a escolhida à vista
   const C = $('#painelC');
   if(abaPainel==='geral') C.innerHTML = painelGeral();
   else if(abaPainel==='reb') C.innerHTML = painelRebanho();
@@ -1591,7 +1593,45 @@ TELAS.painel = (aba) => {
   else if(abaPainel==='cocho') C.innerHTML = painelCocho() + `<div class="card"><h3>Últimos abastecimentos</h3><table>${(dados.cochoHist||[]).slice(0,15).map(r=>`<tr><td>${br(r.data)}</td><td>Mód. ${esc(r.modulo)}</td><td>${esc(r.produto)}</td><td class="n">${fmt(r.sacos)} sc</td></tr>`).join('')}</table></div>`;
   else if(abaPainel==='maq') C.innerHTML = listaMaq(true);
   else if(abaPainel==='def' || abaPainel==='adu') C.innerHTML = insEstoquePainel(abaPainel) + insLanc(abaPainel, true);
+  else if(abaPainel==='morte') C.innerHTML = painelMortes();
+  else if(abaPainel==='cont') C.innerHTML = painelContagens();
+  else if(abaPainel==='tar') C.innerHTML = painelTarefas();
+  else if(abaPainel==='comp') C.innerHTML = compHTML("ir('painel','comp')");
 };
+// v2.41: abas Mortes, Contagens, Tarefas e Compras no Painel (só leitura).
+// O servidor manda só os últimos 20 lançamentos de mortes e de contagens (ultimas_ em dados_); por isso os totais avisam quando podem estar incompletos.
+const PAINEL_ULT = 20;
+const subLin = t => t ? `<br><span class="muted" style="font-size:12px">${t}</span>` : '';
+function painelMortes(){
+  const T = (dados && dados.mortes) || [], M = T.filter(r=>+r.cab!==0); // linha com 0 cabeça = lançamento anulado
+  if(!M.length) return '<div class="card"><span class="muted">Nenhuma morte lançada.</span></div>';
+  const cab = r => +r.cab||1, soma = L => L.reduce((s,r)=>s+cab(r),0), dia = r => String(r.data||'').slice(0,10);
+  const ano = hojeISO().slice(0,4), velha = T.map(dia).sort()[0], cheio = T.length>=PAINEL_ULT;
+  const n30 = soma(M.filter(r=>diasDesde(dia(r))<=30)), nAno = soma(M.filter(r=>dia(r).slice(0,4)===ano));
+  const mais30 = cheio && diasDesde(velha)<=30 ? '+' : '', maisAno = cheio && velha.slice(0,4)===ano ? '+' : '';
+  const causas = {}; M.forEach(r=>{ const c=r.causa||'Sem causa'; causas[c]=(causas[c]||0)+cab(r); });
+  return `<div class="kpis">${kpi('Últimos 30 dias',fmt(n30)+mais30+' cab')}${kpi('Em '+ano+(velha.slice(0,4)===ano?', desde '+br(velha):''),fmt(nAno)+maisAno+' cab')}</div>
+  <div class="card" style="margin-top:12px"><h3>Por causa</h3><table>${Object.entries(causas).sort((a,b)=>b[1]-a[1]).map(([c,n])=>`<tr><td>${esc(c)}</td><td class="n">${fmt(n)}</td></tr>`).join('')}</table></div>
+  <div class="card"><h3>Mortes lançadas</h3><table><tr><th>Data</th><th>Pasto</th><th>Causa</th></tr>${M.map(r=>`<tr><td>${br(r.data)}${subLin(esc(r.faz))}</td><td>${esc(r.pasto||'—')}</td><td>${esc(r.causa)}${subLin([cab(r)>1?fmt(cab(r))+' cab':'',r.sexo||'',r.brinco?'brinco '+r.brinco:''].filter(Boolean).map(esc).join(' · '))}${r.foto?`<div style="margin-top:4px"><button class="btn peq" onclick="verFoto('${esc(r.foto)}')">📷 ver foto</button></div>`:''}</td></tr>`).join('')}</table></div>
+  <p class="muted" style="font-size:12px">${cheio?'Só os últimos '+PAINEL_ULT+' lançamentos chegam ao celular. O histórico todo está na aba MORTES do CONTROLE GADO. ':''}Gado abatido para a cantina entra na conta.</p>`;
+}
+function painelContagens(){
+  const C = (dados && dados.contagens) || [];
+  if(!C.length) return '<div class="card"><span class="muted">Nenhuma contagem lançada.</span></div>';
+  return `<div class="card"><h3>Contagens</h3><table><tr><th>Data</th><th>Local</th><th class="n">Cab.</th></tr>${C.map(r=>`<tr><td>${br(r.data)}${subLin(esc(r.user||''))}</td><td>${esc(r.local)}${r.para?subLin((r.de?esc(r.de)+' → ':'→ ')+esc(r.para)):''}${subLin(esc(r.aj||''))}${subLin(esc(r.obs||''))}</td><td class="n">${fmt(r.cab)}${r.antes!==''&&r.antes!=null&&+r.antes!==+r.cab?subLin('era '+fmt(r.antes)):''}</td></tr>`).join('')}</table></div>
+  ${C.length>=PAINEL_ULT?`<p class="muted" style="font-size:12px">Mostra as últimas ${PAINEL_ULT} contagens.</p>`:''}`;
+}
+function painelTarefas(){
+  const T = (dados && dados.tarefas) || [], H = hojeISO(), ab = T.filter(t=>t.status!=='Feito'), n = s => T.filter(t=>t.status===s).length;
+  const atr = ab.filter(t=>t.prazo && t.prazo<H).length, urg = ab.filter(t=>t.prio==='Urgente').length;
+  const cor = x => `<i style="font-style:normal;color:${x?'var(--vermelho)':'var(--ok)'}">${fmt(x)}</i>`;
+  const linha = t => { const ft = t.status==='Feito', at = !ft && t.prazo && t.prazo<H;
+    return `<tr><td><b style="white-space:nowrap">${esc(t.cod||'FL-…')}</b></td><td>${esc(t.titulo)}${subLin([t.local, t.mod?(t.mod==='TIP'?'TIP':'Módulo '+t.mod):'', t.cat].filter(Boolean).map(esc).join(' · '))}${subLin(ft?'Feita por '+esc(t.atuPor||'')+' em '+br(t.feita||t.atu):'Passada por '+esc(t.por||'')+(t.status==='Fazendo'?' · começou '+esc(t.atuPor||''):''))}
+      ${!ft&&(t.prio==='Urgente'||t.prazo)?`<div class="linha" style="margin-top:4px;gap:6px">${t.prio==='Urgente'?'<span class="tag t-vm">Urgente</span>':''}${t.prazo?`<span class="tag ${at?'t-vm':t.prazo===H?'t-am':'t-cz'}">${at?'Atrasada · ':t.prazo===H?'Hoje · ':'Até '}${br(t.prazo)}</span>`:''}</div>`:''}</td></tr>`; };
+  const bloco = (st, ord, sub) => { const L = T.filter(t=>t.status===st).sort(ord); return `<div class="card"><h3>${st} (${L.length})</h3>${sub?`<p class="muted" style="font-size:12px">${sub}</p>`:''}${L.length?`<table>${L.map(linha).join('')}</table>`:'<span class="muted">Nada aqui.</span>'}</div>`; };
+  return `<div class="kpis">${kpi('A fazer',fmt(n('A fazer')))}${kpi('Fazendo',fmt(n('Fazendo')))}${kpi('Atrasadas',cor(atr))}${kpi('Urgentes',cor(urg))}</div><div style="height:12px"></div>
+  ${bloco('Fazendo',tarOrdem)}${bloco('A fazer',tarOrdem)}${bloco('Feito',(a,b)=>(b.feita||'').localeCompare(a.feita||''),'Últimos 30 dias')}`;
+}
 function painelGeral(){
   const sL=saldoGado('Lorenzetti'), sU=saldoGado('União'); const tot=sL.m+sL.f+sU.m+sU.f;
   const c=dados.chuva.filter(x=>x[1]>0), ult=c[c.length-1];
@@ -1698,16 +1738,17 @@ function compraPend(c){ return CK_COMPRA.some(([k]) => ckStatus(c.ck && c.ck[k])
 function comprasPend(){ return ((dados && dados.compras) || []).filter(compraPend).length; }
 function brl(v){ const n = typeof v==='number' ? v : parseFloat(String(v||'').replace(/\./g,'').replace(',','.')); return isNaN(n) ? String(v||'') : n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}); }
 let compF = 'pend';
-TELAS.compras = () => {
-  if(!podeCompras()) return ir('home');
+// re = o que chamar ao trocar o filtro: a mesma lista aparece na tela Compras e no Painel.
+function compHTML(re){
+  if(!podeCompras()) return '';
   const L = ((dados && dados.compras) || []).slice().sort((a,b)=> String(b.cod).localeCompare(String(a.cod)));
   const np = L.filter(compraPend).length;
   const F = compF==='pend' ? L.filter(compraPend) : L;
   const chip = (st, nome) => `<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:12px;font-size:12px;${st==='ok'?'background:#e3f3e6;color:#1e6b34':st==='pend'?'background:#fde2d6;color:#a33f12;font-weight:600':'background:#eee;color:#888'}">${st==='ok'?'✔':st==='pend'?'✗':'–'} ${nome}</span>`;
-  app.innerHTML = `<h2>Compras de gado</h2>${semDados()}
+  return `
   <div class="linha" style="margin-bottom:10px">
-    <button class="btn ${compF==='pend'?'prim':''}" onclick="compF='pend';TELAS.compras()">Com pendência (${np})</button>
-    <button class="btn ${compF==='todas'?'prim':''}" onclick="compF='todas';TELAS.compras()">Todas (${L.length})</button>
+    <button class="btn ${compF==='pend'?'prim':''}" onclick="compF='pend';${re}">Com pendência (${np})</button>
+    <button class="btn ${compF==='todas'?'prim':''}" onclick="compF='todas';${re}">Todas (${L.length})</button>
   </div>
   ${!L.length?'<div class="card"><span class="muted">Nenhuma compra na aba COMPRAS. Toque em Sincronizar/Atualizar na tela inicial.</span></div>':''}
   ${F.map(c => `<div class="card">
@@ -1720,6 +1761,10 @@ TELAS.compras = () => {
   </div>`).join('')}
   ${compF==='pend' && !F.length && L.length ? '<div class="card"><span class="muted">Nenhuma compra com pendência ✔</span></div>' : ''}
   <p class="muted" style="font-size:12px">✔ feito · ✗ pendente · – não tem. O checklist é atualizado pelo Claude a cada compra conferida.</p>`;
+}
+TELAS.compras = () => {
+  if(!podeCompras()) return ir('home');
+  app.innerHTML = `<h2>Compras de gado</h2>${semDados()}` + compHTML('TELAS.compras()');
 };
 const PDFS = {};
 function fechaPdf(){ const e = $('#pdfVer'); if(e) e.remove(); }
