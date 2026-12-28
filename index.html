@@ -113,7 +113,7 @@ table.lis input{padding:9px 6px;text-align:center;min-width:0}
 <script>
 /* ======= configuração ======= */
 const API = 'https://script.google.com/macros/s/AKfycbwY3RA38GPBgCJ4UZjjwriIR1XyGTsPuZ1mBAuUJ_TNuZuF4nQg7P_q68GT8okeYCZd/exec';
-const VERSAO = '2.41';
+const VERSAO = '2.43';
 
 /* ======= estado ======= */
 const LS = {
@@ -354,7 +354,7 @@ TELAS.home = () => {
     ${t('gado','Controle de gado','gado')}${t('chuva','Chuva','chuva')}
     ${t('morte','Morte','morte')}${t('contagem','Contagem','contagem')}
     ${t('bebedouro','Bebedouro','bebedouro')}${t('cocho','Cocho / sal','cocho')}
-    ${t('defensivo','Defensivos','def')}${t('adubo','Adubos','adu')}
+    ${t('def','Defensivos','defensivo')}${t('adu','Adubos','adubo')}
     ${t('maquina','Máquinas','maquinas')}${t('mapa','Mapa','mapa')}
     ${t('tarefas','Tarefas'+(tarAbertas()?' ('+tarAbertas()+')':''),'tarefas')}${t('log','Log','log')}
     ${podePesagem()?t('pesagem','Pesagem de compra'+(pesR?' (em andamento)':''),'pesagem'):''}${podeCompras()?t('compras','Compras'+(comprasPend()?' ('+comprasPend()+')':''),'compras'):''}
@@ -1255,6 +1255,10 @@ const n2 = n => fmt(n, Math.abs(n)>=100 || Number.isInteger(+n) ? 0 : 2);
 let abaIns = {def:'novo', adu:'novo'}, insFiltro = {def:'', adu:''};
 const insD = () => { if(dados && !dados.insumos) dados.insumos = {prod:[],def:[],adu:[],ent:[]}; return dados ? dados.insumos : {prod:[],def:[],adu:[],ent:[]}; };
 const insProds = (c, todos) => insD().prod.filter(p=>p.classe===c && (todos || p.ativo!==false));
+// v2.42: produto oculto continua escolhível na aplicação e na compra (grupo à parte). Antes, com todos os adubos ocultos, não dava para lançar nada.
+const insOpts = (c, extra) => { const at = insProds(c), oc = insProds(c,true).filter(p=>p.ativo===false), o = p => `<option value="${esc(p.nome)}">${esc(p.nome)}${extra?' ('+esc(p.un)+')':''}</option>`;
+  return at.map(o).join('') + (oc.length ? `<optgroup label="Ocultos${at.length?'':' (nenhum ativo)'}">${oc.map(o).join('')}</optgroup>` : ''); };
+const insAcha = (c, nome) => insProds(c,true).find(x=>x.nome.toUpperCase()===String(nome||'').trim().toUpperCase());
 const insPastos = () => { const cad = dados.rot.cad||[]; return cad.length ? cad.map(p=>({nome:p.nome, m:+p.m||0, area:+p.area||0})) : modulos().flatMap(m=>m.pastos.map(p=>({nome:p[0], m:m.n, area:+((dados.rot.areaUtil||{})[p[0]])||0}))); };
 const insAsp = s => esc(s).replace(/'/g,"\\'");
 APLICA.insumo = (D,d) => { const I = D.insumos || (D.insumos = {prod:[],def:[],adu:[],ent:[]}); (d.prods||[]).forEach(p=>{ const tot = Math.round(p.dose*(+d.area||0)*(INS_FAT[p.un]||1)*1000)/1000;
@@ -1277,9 +1281,9 @@ function telaInsumo(c, aba){
   if(A==='est' && $('#eProd')) insEntProd();
 }
 function insForm(c){
-  const ps = insProds(c), cad = insPastos();
+  const ps = insProds(c,true), cad = insPastos();
   if(!cad.length) return '<div class="card muted">Toque em Atualizar para carregar o cadastro de pastos.</div>';
-  if(!ps.length) return `<div class="card muted">Nenhum produto no estoque ainda. ${user.admin?'Lance a entrada na aba Estoque.':'Peça ao Hugo para lançar na aba Estoque.'}</div>`;
+  if(!ps.length) return `<div class="card muted">Nenhum produto cadastrado ainda. ${user.admin?'Lance a compra na aba Estoque.':'Peça ao Hugo para lançar na aba Estoque.'}</div>`;
   const mods = [...new Set(cad.map(p=>p.m))].sort((a,b)=>(a||999)-(b||999)), alvos = [...new Set(insD().def.map(r=>r.alvo).filter(Boolean))].slice(0,30);
   return `<div class="card">${campoData()}
     <label>Pasto</label><select id="iPasto" onchange="insPasto()">${mods.map(m=>`<optgroup label="${m?'Módulo '+m:'TIP (sem módulo)'}">${cad.filter(p=>p.m===m).map(p=>`<option value="${esc(p.nome)}">${esc(p.nome)}</option>`).join('')}</optgroup>`).join('')}</select>
@@ -1291,16 +1295,16 @@ function insForm(c){
     <div class="card"><label>Obs.</label><input id="fObs"><div style="height:14px"></div><button class="btn prim full" onclick="salvaInsumo('${c}')">Salvar aplicação</button></div>`;
 }
 function insMais(c){ const d = document.createElement('div'); d.className = 'iLin'; d.dataset.c = c; d.style.cssText = 'display:grid;grid-template-columns:1fr 88px 34px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #eee';
-  d.innerHTML = `<select class="iProd" onchange="insTotais()">${insProds(c).map(p=>`<option value="${esc(p.nome)}">${esc(p.nome)} (${esc(p.un)})</option>`).join('')}</select><input type="number" inputmode="decimal" step="0.01" class="iDose" placeholder="dose" oninput="insTotais()"><button class="btn peq" style="padding:4px 0" onclick="this.parentNode.remove();insTotais()">✕</button><div class="muted iTot" style="grid-column:1/-1;font-size:12px"></div>`;
+  d.innerHTML = `<select class="iProd" onchange="insTotais()">${insOpts(c, true)}</select><input type="number" inputmode="decimal" step="0.01" class="iDose" placeholder="dose" oninput="insTotais()"><button class="btn peq" style="padding:4px 0" onclick="this.parentNode.remove();insTotais()">✕</button><div class="muted iTot" style="grid-column:1/-1;font-size:12px"></div>`;
   $('#iLinhas').appendChild(d); insTotais(); }
 function insPasto(){ const s = $('#iPasto'); if(!s) return; const p = insPastos().find(x=>x.nome===s.value); $('#iArea').value = p && p.area && val('iTipoA')!=='Catação' ? p.area : ''; insTipoA(); }
 function insTipoA(){ const cat = val('iTipoA')==='Catação', d = $('#iAreaDica'); if(cat && $('#iArea')) $('#iArea').value = ''; else if($('#iArea') && !val('iArea')){ const p = insPastos().find(x=>x.nome===val('iPasto')); if(p && p.area) $('#iArea').value = p.area; }
   if(d) d.textContent = cat ? 'Catação: informe só a área que recebeu o produto (estimada).' : ''; insTotais(); }
-function insTotais(){ const a = +val('iArea')||0; document.querySelectorAll('.iLin').forEach(l=>{ const p = insProds(l.dataset.c).find(x=>x.nome===l.querySelector('.iProd').value) || {un:'',saldo:0}, dose = +l.querySelector('.iDose').value||0, ue = insUnEst(p.un), tot = dose*a*(INS_FAT[p.un]||1), fica = (p.saldo||0)-tot;
+function insTotais(){ const a = +val('iArea')||0; document.querySelectorAll('.iLin').forEach(l=>{ const p = insAcha(l.dataset.c, l.querySelector('.iProd').value) || {un:'',saldo:0}, dose = +l.querySelector('.iDose').value||0, ue = insUnEst(p.un), tot = dose*a*(INS_FAT[p.un]||1), fica = (p.saldo||0)-tot;
   l.querySelector('.iTot').innerHTML = `Estoque: ${n2(p.saldo||0)} ${ue}` + (dose&&a ? ` · gasta <b>${n2(tot)} ${ue}</b> · fica <b style="color:${fica<0?'var(--vermelho)':'inherit'}">${n2(fica)} ${ue}</b>` : ''); }); }
 function salvaInsumo(c){
   const pasto = val('iPasto'), cad = insPastos().find(x=>x.nome===pasto) || {}, area = +val('iArea')||0, prods = [];
-  document.querySelectorAll('.iLin').forEach(l=>{ const nome = l.querySelector('.iProd').value, dose = +l.querySelector('.iDose').value||0, p = insProds(c).find(x=>x.nome===nome); if(dose>0 && p) prods.push({produto:nome, dose, un:p.un}); });
+  document.querySelectorAll('.iLin').forEach(l=>{ const nome = l.querySelector('.iProd').value, dose = +l.querySelector('.iDose').value||0, p = insAcha(c, nome); if(dose>0 && p) prods.push({produto:p.nome, dose, un:p.un}); });
   if(!area) return toast('Informe a área aplicada');
   const aplic = val('iAplic'); if(!aplic) return toast('Informe quem aplicou');
   if(!prods.length) return toast('Informe a dose de pelo menos um produto');
@@ -1312,7 +1316,7 @@ function insEstoque(c){
   const ps = insProds(c, true), ent = insD().ent.filter(e=>e.classe===c);
   return `<div class="card"><h3>Estoque</h3>${ps.length?`<table><tr><th>Produto</th><th>Dose em</th><th class="n">Saldo</th>${user.admin?'<th></th>':''}</tr>${ps.map(p=>`<tr style="${p.ativo===false?'opacity:.45':''}"><td><b>${esc(p.nome)}</b></td><td>${esc(p.un)}</td><td class="n" style="${(p.saldo||0)<0?'color:var(--vermelho);font-weight:700':''}">${n2(p.saldo||0)} ${insUnEst(p.un)}</td>${user.admin?`<td class="n"><button class="btn peq" style="padding:3px 8px" onclick="insProdAtivo('${c}','${insAsp(p.nome)}',${p.ativo===false})">${p.ativo===false?'Reativar':'Ocultar'}</button></td>`:''}</tr>`).join('')}</table><div class="status">Saldo = entradas menos o que foi aplicado nos pastos.</div>`:'<div class="muted">Nenhum produto cadastrado.</div>'}</div>
   ${user.admin?`<div class="card"><h3>Compra pela nota</h3>${seg('eMov',[['COMPRA','Compra (nota)'],['ACERTO','Acerto de saldo']],'COMPRA','insEntMov')}
-    <label>Produto</label><select id="eProd" onchange="insEntProd()">${insProds(c).map(p=>`<option value="${esc(p.nome)}">${esc(p.nome)}</option>`).join('')}<option value="__novo">➕ Produto novo…</option></select>
+    <label>Produto</label><select id="eProd" onchange="insEntProd()">${insOpts(c)}<option value="__novo">➕ Produto novo…</option></select>
     <div id="eNovo" class="oculto"><label>Nome do produto</label><input id="eNome" autocapitalize="characters"><label>Dose lançada em</label><select id="eUn" onchange="insEntProd()">${opts(INS[c].uns)}</select></div>
     <div id="eEmbB" class="grade"><div><label>Embalagens</label><input type="number" inputmode="decimal" step="0.01" id="eEmb" oninput="insEntQtd()"></div><div><label id="eTamL">Tamanho de cada</label><input type="number" inputmode="decimal" step="0.01" id="eTam" oninput="insEntQtd()"></div></div>
     <label id="eQtdL">Quantidade</label><input type="number" inputmode="decimal" step="0.01" id="eQtd">
@@ -1321,25 +1325,29 @@ function insEstoque(c){
     <label>Empresa</label><input id="eEmp" list="eEmps" autocapitalize="characters"><datalist id="eEmps">${[...new Set(ent.map(e=>e.empresa).filter(Boolean))].slice(0,30).map(e=>`<option value="${esc(e)}">`).join('')}</datalist>
     <label>Frete (R$)</label><input type="number" inputmode="decimal" step="0.01" id="eFrete" placeholder="em branco se veio no caminhão da fazenda"></div>
     <label>Obs.</label><input id="fObs">
-    <div class="status" id="eDica"></div>
+    <div class="status" id="eDica"></div><div class="status" id="eDicaOc"></div>
     <div style="height:14px"></div><button class="btn prim full" onclick="salvaInsEnt('${c}')">Salvar</button></div>`:'<div class="status">Só o Hugo lança compra no estoque.</div>'}
   ${ent.length?`<div class="card"><h3>Últimas compras e acertos</h3><table><tr><th>Data</th><th>Produto</th><th class="n">Qtd</th></tr>${ent.slice(0,30).map(e=>`<tr style="${e.hist?'opacity:.7':''}"><td>${br(e.data)}</td><td>${esc(e.produto)}${e.hist?' <span class="tag">histórico</span>':''}${e.mov&&e.mov!=='COMPRA'?' <span class="tag">'+esc(e.mov.toLowerCase())+'</span>':''}<div class="muted" style="font-size:12px">${[e.nf?'NF '+esc(e.nf):'', esc(e.empresa||''), e.valor?'R$ '+fmt(e.valor,2):'', e.frete?'frete R$ '+fmt(e.frete,2):'', esc(e.obs||'')].filter(Boolean).join(' · ')}</div></td><td class="n">${n2(e.qtd)} ${esc(e.un)}</td></tr>`).join('')}</table></div>`:''}`;
 }
 function insEntProd(){ const s = $('#eProd'); if(!s) return; const novo = s.value==='__novo'; $('#eNovo').classList.toggle('oculto', !novo);
-  const c = tela==='adubo' ? 'adu' : 'def', p = insProds(c).find(x=>x.nome===s.value), un = novo ? val('eUn') : (p?p.un:''), ue = insUnEst(un);
+  const c = tela==='adubo' ? 'adu' : 'def', p = insAcha(c, s.value), un = novo ? val('eUn') : (p?p.un:''), ue = insUnEst(un);
+  $('#eDicaOc').textContent = !novo && p && p.ativo===false ? 'Produto oculto: ao salvar, ele volta para a lista.' : '';
   $('#eQtdL').textContent = 'Quantidade total ('+ue+')'; $('#eTamL').textContent = 'Cada uma tem ('+ue+')'; insEntMov(); }
 function insEntMov(){ const ac = val('eMov')==='ACERTO'; if(!$('#eNota')) return; $('#eNota').classList.toggle('oculto', ac); $('#eEmbB').classList.toggle('oculto', ac);
   $('#eDica').textContent = ac ? 'Acerto: lance a diferença da contagem (pode ser número negativo).' : 'Preencha embalagens e tamanho, ou direto a quantidade total.'; }
 function insEntQtd(){ const e = +val('eEmb')||0, t = +val('eTam')||0; if(e && t) $('#eQtd').value = Math.round(e*t*1000)/1000; }
 function salvaInsEnt(c){
   let produto = val('eProd'), un; const qtd = +val('eQtd')||0;
-  if(produto==='__novo'){ produto = val('eNome').toUpperCase(); un = val('eUn'); if(!produto) return toast('Informe o nome do produto');
-    if(insProds(c,true).some(p=>p.nome.toUpperCase()===produto)) return toast('Esse produto já existe na lista');
-    lancar('insumo_prod',{classe:c,nome:produto,un,ativo:true}); }
-  else { const p = insProds(c).find(x=>x.nome===produto); if(!p) return toast('Escolha o produto'); un = p.un; }
+  let novo = null, reativa = null;
+  if(produto==='__novo'){ produto = val('eNome').trim().toUpperCase(); un = val('eUn'); if(!produto) return toast('Informe o nome do produto');
+    const ja = insAcha(c, produto);   // v2.42: nome que já existe (mesmo oculto) usa o cadastro que já está lá, em vez de recusar
+    if(ja){ produto = ja.nome; un = ja.un; if(ja.ativo===false) reativa = ja; } else novo = {classe:c,nome:produto,un,ativo:true}; }
+  else { const p = insAcha(c, produto); if(!p) return toast('Escolha o produto'); produto = p.nome; un = p.un; if(p.ativo===false) reativa = p; }
   const mov = val('eMov')||'COMPRA';
   if(!qtd) return toast('Informe a quantidade');
   if(mov==='COMPRA' && qtd<0) return toast('Na compra a quantidade é positiva. Para baixar, use Acerto de saldo');
+  if(novo) lancar('insumo_prod', novo);
+  if(reativa) lancar('insumo_prod',{classe:c,nome:reativa.nome,un:reativa.un,ativo:true});
   const nota = mov==='COMPRA' ? {nf:val('eNF'), valor:+val('eValor')||0, empresa:val('eEmp').toUpperCase(), frete:+val('eFrete')||0} : {};
   const emb = +val('eEmb')||0, tam = +val('eTam')||0, obs = [val('fObs'), mov==='COMPRA'&&emb&&tam ? fmt(emb)+' × '+fmt(tam)+' '+insUnEst(un) : ''].filter(Boolean).join(' · ');
   lancar('insumo_ent',{classe:c,produto,qtd,un:insUnEst(un),data:val('fData'),obs,mov,...nota});
