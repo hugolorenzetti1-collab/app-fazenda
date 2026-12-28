@@ -113,7 +113,7 @@ table.lis input{padding:9px 6px;text-align:center;min-width:0}
 <script>
 /* ======= configuração ======= */
 const API = 'https://script.google.com/macros/s/AKfycbwY3RA38GPBgCJ4UZjjwriIR1XyGTsPuZ1mBAuUJ_TNuZuF4nQg7P_q68GT8okeYCZd/exec';
-const VERSAO = '2.43';
+const VERSAO = '2.44';
 
 /* ======= estado ======= */
 const LS = {
@@ -148,6 +148,7 @@ const IC = {
   def:'<svg viewBox="0 0 24 24"><path d="M9 3h6"/><path d="M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/><path d="M7.5 15h9"/></svg>',
   adu:'<svg viewBox="0 0 24 24"><path d="M12 21v-9"/><path d="M12 12c0-4-3-6-7-6 0 4 3 6 7 6z"/><path d="M12 15c0-3 2.5-5 6-5 0 3-2.5 5-6 5z"/></svg>',
   tarefas:'<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path d="M8 12l2 2 4-4"/><path d="M8 17h8"/></svg>',
+  rac:'<svg viewBox="0 0 24 24"><path d="M6 8c-1.5 3-2 5-2 7a6 6 0 0 0 6 6h4a6 6 0 0 0 6-6c0-2-.5-4-2-7z"/><path d="M6 8h12"/><path d="M8 8 7 3l3 1.5L12 3l2 1.5L17 3l-1 5"/><path d="M9 14h6"/></svg>',
   trato:'<svg viewBox="0 0 24 24"><path d="M3 10h18l-2 9H5z"/><path d="M7 10V6h10v4"/></svg>',
   rot:'<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>',
   gado:'<svg viewBox="0 0 24 24"><path d="M4 9c0-2 2-3 4-3h8c2 0 4 1 4 3v3c0 2-2 4-4 4H8c-2 0-4-2-4-4z"/><path d="M7 16v3M17 16v3M3 7l2 1M21 7l-2 1"/></svg>',
@@ -223,7 +224,9 @@ function salvo(n, volta){ toast((n>1? n+' lançamentos salvos':'Lançamento salv
 APLICA.gado = (D,d) => { const m=+d.machos||0, f=+d.femeas||0; D.gado.lanc.push(d.mov==='saida'? [d.data,0,0,m,f,(d.obs||'').toUpperCase(),d.fazenda] : [d.data,m,f,0,0,(d.obs||'').toUpperCase(),d.fazenda]); };
 APLICA.transf = (D,d) => { const m=+d.machos||0, f=+d.femeas||0; D.gado.lanc.push([d.data,0,0,m,f,'TRANSF. P/ '+d.para.toUpperCase(),d.de]); D.gado.lanc.push([d.data,m,f,0,0,'TRANSF. DA '+d.de.toUpperCase(),d.para]); };
 APLICA.morte = (D,d) => { const q=+d.qtd||1; D.gado.lanc.push([d.data,0,0,d.sexo==='F'?0:q,d.sexo==='F'?q:0,'MORTE '+(d.causa||'').toUpperCase(),d.fazenda]); };
-APLICA.trato = (D,d) => { const k=d.pasto.toUpperCase(); const u=D.semi.ultTrato[k]; if(!u||u.data<=d.data) D.semi.ultTrato[k]={data:d.data,kg:+d.kg}; D.semi.recentes.unshift({data:d.data,pasto:k,kg:+d.kg,quem:d.tratador}); };
+APLICA.trato = (D,d) => { const k=d.pasto.toUpperCase(); const u=D.semi.ultTrato[k]; if(!u||u.data<=d.data) D.semi.ultTrato[k]={data:d.data,kg:+d.kg}; D.semi.recentes.unshift({data:d.data,pasto:k,kg:+d.kg,quem:d.tratador,racao:d.racao||''});
+  if(d.racao && (d.itens||[]).length){ const I = insDe(D); d.itens.forEach(i=>{ const tot = Math.round(d.kg*i.pct)/100, x = I.prod.find(q=>q.classe==='rac' && q.nome.toUpperCase()===String(i.insumo).toUpperCase());
+    I.rac.unshift({data:d.data,pasto:k,racao:d.racao,kg:+d.kg,insumo:i.insumo,pct:+i.pct,total:tot,quem:d.tratador,user:user.nome}); if(x) x.saldo = Math.round(((x.saldo||0)-tot)*1000)/1000; }); } };
 APLICA.chuva = (D,d) => { D.chuva.push([d.data,+d.mm]); D.chuva.sort((a,b)=>a[0]<b[0]?-1:1); };
 APLICA.manejo = (D,d) => { const m=String(d.modulo); if(d.datas){ Object.keys(D.rot.datas).forEach(k=>{ if(k.split('||')[0]===m) delete D.rot.datas[k]; }); Object.keys(d.datas).forEach(p=>{ if(d.datas[p]) D.rot.datas[m+'||'+p]=d.datas[p]; }); } if(d.lotes) D.rot.lotes[m]=d.lotes.map(l=>({categoria:l.categoria,cabecas:+l.cabecas||0,peso:+l.peso||0})); };
 APLICA.contagem = (D,d) => { D.contagens.unshift({data:d.data,local:d.local,cab:+d.cabecas,faz:d.fazenda,de:d.de||'',para:d.para||'',aj:'aguardando enviar'});
@@ -355,6 +358,7 @@ TELAS.home = () => {
     ${t('morte','Morte','morte')}${t('contagem','Contagem','contagem')}
     ${t('bebedouro','Bebedouro','bebedouro')}${t('cocho','Cocho / sal','cocho')}
     ${t('def','Defensivos','defensivo')}${t('adu','Adubos','adubo')}
+    ${t('rac','Insumos de ração','racao')}
     ${t('maquina','Máquinas','maquinas')}${t('mapa','Mapa','mapa')}
     ${t('tarefas','Tarefas'+(tarAbertas()?' ('+tarAbertas()+')':''),'tarefas')}${t('log','Log','log')}
     ${podePesagem()?t('pesagem','Pesagem de compra'+(pesR?' (em andamento)':''),'pesagem'):''}${podeCompras()?t('compras','Compras'+(comprasPend()?' ('+comprasPend()+')':''),'compras'):''}
@@ -410,7 +414,7 @@ function tratoLanc(){
     <div class="kpis k3">${kpi('Tratos',fmt(L.length))}${kpi('Total',fmt(tot)+' kg')}${kpi('Média por dia',nd?fmt(Math.round(tot/nd))+' kg':'—')}</div>`;
   Object.keys(dias).sort().reverse().forEach(d=>{ const x = dias[d].slice().sort((a,b)=>String(a.pasto).localeCompare(String(b.pasto),'pt-BR',{numeric:true})), t = x.reduce((s,r)=>s+(+r.kg||0),0);
     h += `<div class="card"><div class="linha" style="justify-content:space-between;margin-bottom:6px"><h3 style="margin:0">${br(d)}</h3><b style="font-size:14px">${x.length} trato${x.length===1?'':'s'} · ${fmt(t)} kg</b></div>
-      <table><tr><th>Pasto</th><th class="n">kg</th><th>Quem</th></tr>${x.map(r=>`<tr><td><b>${esc(r.pasto)}</b></td><td class="n">${fmt(r.kg)}</td><td>${esc(r.quem||'')}</td></tr>`).join('')}</table></div>`; });
+      <table><tr><th>Pasto</th><th class="n">kg</th><th>Quem</th></tr>${x.map(r=>`<tr><td><b>${esc(r.pasto)}</b>${tratoRacTag(r)}</td><td class="n">${fmt(r.kg)}</td><td>${esc(r.quem||'')}</td></tr>`).join('')}</table></div>`; });
   if(!L.length) h += '<p class="muted" style="text-align:center;margin-top:20px">Nenhum trato nesse filtro.</p>';
   h += `<p class="muted">Mostra os últimos ${fmt(R.length)} tratos da planilha${velho?' (desde '+br(velho)+')':''}. Trato ainda na fila já aparece aqui.</p>`;
   $('#tratoC').innerHTML = h;
@@ -441,24 +445,42 @@ function tabelaGiro(){
 function formTrato(){
   const ps = dados.semi.lista || [];
   $('#tratoC').innerHTML = `<div class="card"><label>Data do trato</label><input type="date" id="fData" value="${hojeISO()}">
-    <label>Tratador</label><input id="fTratador" value="${esc(LS.get('tratador', user.nome))}"></div>
-    <div class="card">${ps.map((p,i)=>{ const u=dados.semi.ultTrato[p]; return `<div class="pastorow"><b>${esc(p)}</b><input type="number" inputmode="decimal" placeholder="kg" class="tk" data-p="${esc(p)}" oninput="contaTrato()"><span class="muted" style="font-size:12px">${u?br(u.data).slice(0,5)+' · '+fmt(u.kg):'—'}</span></div>`; }).join('')}
-    <div class="pastorow"><input id="fOutro" placeholder="Outro" autocapitalize="characters" style="font-weight:700"><input type="number" inputmode="decimal" placeholder="kg" class="tk" id="fOutroKg" oninput="contaTrato()"><span></span></div></div>
-    <div class="card"><h3>Últimos tratos</h3><table><tr><th>Data</th><th>Pasto</th><th class="n">kg</th><th>Quem</th></tr>${dados.semi.recentes.slice(0,15).map(r=>`<tr><td>${br(r.data)}</td><td>${esc(r.pasto)}</td><td class="n">${fmt(r.kg)}</td><td>${esc(r.quem||'')}</td></tr>`).join('')}</table></div>`;
+    <label>Tratador</label><input id="fTratador" value="${esc(LS.get('tratador', user.nome))}">
+    ${racAtivas().length?`<label>Tipo de ração</label><select id="fRacao" onchange="contaTrato()">${tratoRacOps()}</select><div class="status">Vale para todos os pastos. Se um pasto recebeu outra ração, troque embaixo do kg dele.</div>`:`<div class="status">Nenhuma ração cadastrada: o trato entra sem descontar insumo.${user.admin?' <a href="#" onclick="ir(\'racao\',\'rac\');return false">Cadastrar ração</a>':' O Hugo cadastra em Insumos de ração.'}</div>`}</div>
+    <div class="card">${ps.map((p,i)=>{ const u=dados.semi.ultTrato[p]; return `<div class="pastorow"><b>${esc(p)}</b><input type="number" inputmode="decimal" placeholder="kg" class="tk" data-p="${esc(p)}" oninput="contaTrato()"><span class="muted" style="font-size:12px">${u?br(u.data).slice(0,5)+' · '+fmt(u.kg):'—'}</span>${tratoRacSel()}</div>`; }).join('')}
+    <div class="pastorow"><input id="fOutro" placeholder="Outro" autocapitalize="characters" style="font-weight:700"><input type="number" inputmode="decimal" placeholder="kg" class="tk" id="fOutroKg" oninput="contaTrato()"><span></span>${tratoRacSel()}</div></div>
+    <div id="tratoGasta"></div>
+    <div class="card"><h3>Últimos tratos</h3><table><tr><th>Data</th><th>Pasto</th><th class="n">kg</th><th>Quem</th></tr>${dados.semi.recentes.slice(0,15).map(r=>`<tr><td>${br(r.data)}</td><td>${esc(r.pasto)}${tratoRacTag(r)}</td><td class="n">${fmt(r.kg)}</td><td>${esc(r.quem||'')}</td></tr>`).join('')}</table></div>`;
   $('#barra').innerHTML = `<div class="barra"><div class="muted" id="contTrato">Preencha o kg dos pastos tratados</div><button class="btn" onclick="salvaTrato()">Enviar trato</button></div>`;
 }
-function contaTrato(){ let n=0,kg=0; document.querySelectorAll('.tk').forEach(i=>{ if(+i.value){ n++; kg+= +i.value; } }); $('#contTrato').textContent = n? `${n} pasto(s) · ${fmt(kg)} kg` : 'Preencha o kg dos pastos tratados'; }
+// v2.44: tipo de ração no trato. A escolha de cima vale para todos; cada pasto com kg pode trocar a sua.
+const RAC_SEM = '__sem';
+const insDe = D => { const I = D.insumos || (D.insumos = {prod:[],def:[],adu:[],ent:[]}); if(!I.rac) I.rac = []; if(!I.racoes) I.racoes = []; return I; };
+const racTodas = () => dados ? insDe(dados).racoes : [];
+const racAtivas = () => racTodas().filter(x=>x.ativo!==false);
+const racAcha = nome => racTodas().find(x=>x.nome.toUpperCase()===String(nome||'').trim().toUpperCase());
+const tratoRacOps = sel => `<option value="">Escolha a ração…</option>` + racAtivas().map(x=>`<option value="${esc(x.nome)}" ${x.nome===sel?'selected':''}>${esc(x.nome)}</option>`).join('') + `<option value="${RAC_SEM}" ${sel===RAC_SEM?'selected':''}>Outra, não cadastrada (não desconta)</option>`;
+const tratoRacSel = () => racAtivas().length ? `<select class="tr oculto" style="grid-column:1/-1;margin-bottom:4px" onchange="this.dataset.m=1;contaTrato()">${tratoRacOps()}</select>` : '';
+const tratoRacTag = r => r.racao ? `<div class="muted" style="font-size:12px;font-weight:400">${esc(r.racao)}</div>` : '';
+const racGasto = L => { const g = {}; L.forEach(x=>(x.itens||[]).forEach(i=>{ g[i.insumo] = (g[i.insumo]||0) + Math.round(x.kg*i.pct)/100; })); return g; };
+function tratoLe(){ const L = [];
+  document.querySelectorAll('.tk').forEach(i=>{ const kg = +i.value; if(!kg) return; const s = i.closest('.pastorow').querySelector('.tr'), nome = s ? s.value : '', x = nome && nome!==RAC_SEM ? racAcha(nome) : null;
+    L.push({pasto: i.id==='fOutroKg' ? val('fOutro').toUpperCase() : i.dataset.p, kg, falta: !!s && !nome, racao: x ? x.nome : '', itens: x ? x.itens.map(q=>({insumo:q.insumo, pct:+q.pct})) : null}); });
+  return L; }
+function contaTrato(){
+  const geral = val('fRacao');
+  document.querySelectorAll('.tk').forEach(i=>{ const s = i.closest('.pastorow').querySelector('.tr'); if(!s) return; s.classList.toggle('oculto', !+i.value); if(!+i.value) delete s.dataset.m; if(!s.dataset.m) s.value = geral; });
+  const L = tratoLe(), kg = L.reduce((a,x)=>a+x.kg,0), g = racGasto(L), ks = Object.keys(g);
+  $('#contTrato').textContent = L.length ? `${L.length} pasto(s) · ${fmt(kg)} kg` : 'Preencha o kg dos pastos tratados';
+  if($('#tratoGasta')) $('#tratoGasta').innerHTML = ks.length ? `<div class="card"><h3>Vai descontar do estoque</h3><table><tr><th>Insumo</th><th class="n">Gasta</th><th class="n">Fica</th></tr>${ks.map(k=>{ const p = insAcha('rac', k), f = (p?p.saldo||0:0)-g[k]; return `<tr><td>${esc(k)}</td><td class="n">${n2(g[k])} kg</td><td class="n" style="${f<0?'color:var(--vermelho);font-weight:700':''}">${n2(f)} kg</td></tr>`; }).join('')}</table></div>` : '';
+}
 function salvaTrato(){
-  const data=val('fData'), tratador=val('fTratador')||user.nome; let n=0;
+  const data=val('fData'), tratador=val('fTratador')||user.nome, L = tratoLe().filter(x=>x.pasto);
+  if(!L.length) return toast('Preencha o kg de pelo menos um pasto');
+  const falta = L.filter(x=>x.falta).map(x=>x.pasto); if(falta.length) return toast('Escolha o tipo de ração: pasto '+falta.join(', '), 4000);
   LS.set('tratador', tratador);
-  document.querySelectorAll('.tk').forEach(i=>{
-    const kg=+i.value; if(!kg) return;
-    const pasto = i.id==='fOutroKg' ? val('fOutro').toUpperCase() : i.dataset.p;
-    if(!pasto) return;
-    lancar('trato',{data,pasto,kg,tratador}); n++;
-  });
-  if(!n) return toast('Preencha o kg de pelo menos um pasto');
-  salvo(n);
+  L.forEach(x=>lancar('trato', Object.assign({data, pasto:x.pasto, kg:x.kg, tratador}, x.racao ? {racao:x.racao, itens:x.itens} : {})));
+  salvo(L.length);
 }
 
 /* =================== ROTACIONADO (igual ao app de manejo antigo) =================== */
@@ -1247,7 +1269,7 @@ function salvaBeb(){
 }
 
 /* =================== DEFENSIVOS e ADUBOS (v2.31; v2.35: tipo de área, quem aplicou, compra pela nota, histórico): estoque + aplicação por pasto =================== */
-const INS = {def:{nome:'Defensivos',tela:'defensivo',uns:['L/ha','mL/ha','kg/ha','g/ha']}, adu:{nome:'Adubos',tela:'adubo',uns:['kg/ha','t/ha','L/ha']}};
+const INS = {def:{nome:'Defensivos',tela:'defensivo',uns:['L/ha','mL/ha','kg/ha','g/ha']}, adu:{nome:'Adubos',tela:'adubo',uns:['kg/ha','t/ha','L/ha']}, rac:{nome:'Insumos de ração',tela:'racao',uns:['kg']}};   // rac (v2.44): entra pela compra, sai pelo trato
 const INS_FAT = {'L/ha':1,'mL/ha':0.001,'kg/ha':1,'g/ha':0.001,'t/ha':1};   // v2.35: calcário/gesso em t/ha ficam em toneladas no estoque
 const insUnEst = un => /L\/ha$/.test(un||'') ? 'L' : un==='t/ha' ? 't' : 'kg';
 const INS_TIPOA = [['Total','Total'],['Catação','Catação'],['Aérea','Aérea']], INS_APLIC = ['Hugo','Gustavo'];
@@ -1314,12 +1336,13 @@ function salvaInsumo(c){
 }
 function insEstoque(c){
   const ps = insProds(c, true), ent = insD().ent.filter(e=>e.classe===c);
-  return `<div class="card"><h3>Estoque</h3>${ps.length?`<table><tr><th>Produto</th><th>Dose em</th><th class="n">Saldo</th>${user.admin?'<th></th>':''}</tr>${ps.map(p=>`<tr style="${p.ativo===false?'opacity:.45':''}"><td><b>${esc(p.nome)}</b></td><td>${esc(p.un)}</td><td class="n" style="${(p.saldo||0)<0?'color:var(--vermelho);font-weight:700':''}">${n2(p.saldo||0)} ${insUnEst(p.un)}</td>${user.admin?`<td class="n"><button class="btn peq" style="padding:3px 8px" onclick="insProdAtivo('${c}','${insAsp(p.nome)}',${p.ativo===false})">${p.ativo===false?'Reativar':'Ocultar'}</button></td>`:''}</tr>`).join('')}</table><div class="status">Saldo = entradas menos o que foi aplicado nos pastos.</div>`:'<div class="muted">Nenhum produto cadastrado.</div>'}</div>
+  return `<div class="card"><h3>Estoque</h3>${ps.length?`<table><tr><th>${c==='rac'?'Insumo':'Produto'}</th>${c==='rac'?'':'<th>Dose em</th>'}<th class="n">Saldo</th>${user.admin?'<th></th>':''}</tr>${ps.map(p=>`<tr style="${p.ativo===false?'opacity:.45':''}"><td><b>${esc(p.nome)}</b></td>${c==='rac'?'':`<td>${esc(p.un)}</td>`}<td class="n" style="${(p.saldo||0)<0?'color:var(--vermelho);font-weight:700':''}">${n2(p.saldo||0)} ${insUnEst(p.un)}</td>${user.admin?`<td class="n"><button class="btn peq" style="padding:3px 8px" data-n="${esc(p.nome)}" onclick="insProdAtivo('${c}',this.dataset.n,${p.ativo===false})">${p.ativo===false?'Reativar':'Ocultar'}</button></td>`:''}</tr>`).join('')}</table><div class="status">Saldo = entradas menos o que ${c==='rac'?'os tratos gastaram pela fórmula da ração':'foi aplicado nos pastos'}.</div>`:`<div class="muted">${c==='rac'?'Nenhum insumo cadastrado. Lance a primeira compra, ou use Acerto de saldo para pôr o que já tem na fábrica.':'Nenhum produto cadastrado.'}</div>`}</div>
   ${user.admin?`<div class="card"><h3>Compra pela nota</h3>${seg('eMov',[['COMPRA','Compra (nota)'],['ACERTO','Acerto de saldo']],'COMPRA','insEntMov')}
     <label>Produto</label><select id="eProd" onchange="insEntProd()">${insOpts(c)}<option value="__novo">➕ Produto novo…</option></select>
-    <div id="eNovo" class="oculto"><label>Nome do produto</label><input id="eNome" autocapitalize="characters"><label>Dose lançada em</label><select id="eUn" onchange="insEntProd()">${opts(INS[c].uns)}</select></div>
+    <div id="eNovo" class="oculto"><label>Nome do ${c==='rac'?'insumo':'produto'}</label><input id="eNome" autocapitalize="characters" ${c==='rac'?'list="racIns"':''}>${c==='rac'?racInsLista()+'<input type="hidden" id="eUn" value="kg">':`<label>Dose lançada em</label><select id="eUn" onchange="insEntProd()">${opts(INS[c].uns)}</select>`}</div>
+    ${c==='rac'?`<label>Lançar em</label>${seg('eTon',[['kg','kg'],['t','toneladas']],'kg','insEntProd')}`:''}
     <div id="eEmbB" class="grade"><div><label>Embalagens</label><input type="number" inputmode="decimal" step="0.01" id="eEmb" oninput="insEntQtd()"></div><div><label id="eTamL">Tamanho de cada</label><input type="number" inputmode="decimal" step="0.01" id="eTam" oninput="insEntQtd()"></div></div>
-    <label id="eQtdL">Quantidade</label><input type="number" inputmode="decimal" step="0.01" id="eQtd">
+    <label id="eQtdL">Quantidade</label><input type="number" inputmode="decimal" step="0.01" id="eQtd" oninput="insEntEco()">${c==='rac'?'<div class="status" id="eEco"></div>':''}
     ${campoData()}
     <div id="eNota"><div class="grade"><div><label>NF</label><input id="eNF" inputmode="numeric"></div><div><label>Valor da nota (R$)</label><input type="number" inputmode="decimal" step="0.01" id="eValor"></div></div>
     <label>Empresa</label><input id="eEmp" list="eEmps" autocapitalize="characters"><datalist id="eEmps">${[...new Set(ent.map(e=>e.empresa).filter(Boolean))].slice(0,30).map(e=>`<option value="${esc(e)}">`).join('')}</datalist>
@@ -1330,14 +1353,15 @@ function insEstoque(c){
   ${ent.length?`<div class="card"><h3>Últimas compras e acertos</h3><table><tr><th>Data</th><th>Produto</th><th class="n">Qtd</th></tr>${ent.slice(0,30).map(e=>`<tr style="${e.hist?'opacity:.7':''}"><td>${br(e.data)}</td><td>${esc(e.produto)}${e.hist?' <span class="tag">histórico</span>':''}${e.mov&&e.mov!=='COMPRA'?' <span class="tag">'+esc(e.mov.toLowerCase())+'</span>':''}<div class="muted" style="font-size:12px">${[e.nf?'NF '+esc(e.nf):'', esc(e.empresa||''), e.valor?'R$ '+fmt(e.valor,2):'', e.frete?'frete R$ '+fmt(e.frete,2):'', esc(e.obs||'')].filter(Boolean).join(' · ')}</div></td><td class="n">${n2(e.qtd)} ${esc(e.un)}</td></tr>`).join('')}</table></div>`:''}`;
 }
 function insEntProd(){ const s = $('#eProd'); if(!s) return; const novo = s.value==='__novo'; $('#eNovo').classList.toggle('oculto', !novo);
-  const c = tela==='adubo' ? 'adu' : 'def', p = insAcha(c, s.value), un = novo ? val('eUn') : (p?p.un:''), ue = insUnEst(un);
+  const c = tela==='racao' ? 'rac' : tela==='adubo' ? 'adu' : 'def', p = insAcha(c, s.value), un = novo ? val('eUn') : (p?p.un:''), ue = c==='rac' ? val('eTon') : insUnEst(un);
   $('#eDicaOc').textContent = !novo && p && p.ativo===false ? 'Produto oculto: ao salvar, ele volta para a lista.' : '';
-  $('#eQtdL').textContent = 'Quantidade total ('+ue+')'; $('#eTamL').textContent = 'Cada uma tem ('+ue+')'; insEntMov(); }
+  $('#eQtdL').textContent = 'Quantidade total ('+ue+')'; $('#eTamL').textContent = 'Cada uma tem ('+ue+')'; insEntMov(); insEntEco(); }
 function insEntMov(){ const ac = val('eMov')==='ACERTO'; if(!$('#eNota')) return; $('#eNota').classList.toggle('oculto', ac); $('#eEmbB').classList.toggle('oculto', ac);
   $('#eDica').textContent = ac ? 'Acerto: lance a diferença da contagem (pode ser número negativo).' : 'Preencha embalagens e tamanho, ou direto a quantidade total.'; }
-function insEntQtd(){ const e = +val('eEmb')||0, t = +val('eTam')||0; if(e && t) $('#eQtd').value = Math.round(e*t*1000)/1000; }
+function insEntQtd(){ const e = +val('eEmb')||0, t = +val('eTam')||0; if(e && t) $('#eQtd').value = Math.round(e*t*1000)/1000; insEntEco(); }
+function insEntEco(){ if(!$('#eEco')) return; const q = (+val('eQtd')||0)*(val('eTon')==='t'?1000:1); $('#eEco').textContent = q ? (q>0?'Entra no estoque: ':'Baixa do estoque: ')+n2(Math.abs(q))+' kg' : ''; }   // v2.44: mostra em kg, para pegar 16,58 digitado no lugar de 16580
 function salvaInsEnt(c){
-  let produto = val('eProd'), un; const qtd = +val('eQtd')||0;
+  let produto = val('eProd'), un; const ton = c==='rac' && val('eTon')==='t', qtd = Math.round((+val('eQtd')||0)*(ton?1000:1)*1000)/1000;
   let novo = null, reativa = null;
   if(produto==='__novo'){ produto = val('eNome').trim().toUpperCase(); un = val('eUn'); if(!produto) return toast('Informe o nome do produto');
     const ja = insAcha(c, produto);   // v2.42: nome que já existe (mesmo oculto) usa o cadastro que já está lá, em vez de recusar
@@ -1349,7 +1373,7 @@ function salvaInsEnt(c){
   if(novo) lancar('insumo_prod', novo);
   if(reativa) lancar('insumo_prod',{classe:c,nome:reativa.nome,un:reativa.un,ativo:true});
   const nota = mov==='COMPRA' ? {nf:val('eNF'), valor:+val('eValor')||0, empresa:val('eEmp').toUpperCase(), frete:+val('eFrete')||0} : {};
-  const emb = +val('eEmb')||0, tam = +val('eTam')||0, obs = [val('fObs'), mov==='COMPRA'&&emb&&tam ? fmt(emb)+' × '+fmt(tam)+' '+insUnEst(un) : ''].filter(Boolean).join(' · ');
+  const emb = +val('eEmb')||0, tam = +val('eTam')||0, obs = [val('fObs'), mov==='COMPRA'&&emb&&tam ? fmt(emb)+' × '+n2(tam)+' '+(ton?'t':insUnEst(un)) : ''].filter(Boolean).join(' · ');
   lancar('insumo_ent',{classe:c,produto,qtd,un:insUnEst(un),data:val('fData'),obs,mov,...nota});
   toast(mov==='COMPRA'?'Compra salva':'Acerto salvo'); ir(INS[c].tela,'est'); if(navigator.onLine) sincronizar(true);
 }
@@ -1367,6 +1391,75 @@ function insLanc(c, noPainel){
   ${g.slice(0,f?500:150).map(x=>`<div class="card"><div class="linha" style="justify-content:space-between"><b style="color:var(--laranja)">${esc(x.pasto)}</b><span class="muted">${br(x.data)} · ${x.area?n2(x.area)+' ha':'área não informada'}${x.tipoA?' · '+esc(x.tipoA):''}</span></div>${x.hist?'<span class="tag">histórico</span>':''}${x.alvo?`<div class="muted">Alvo: ${esc(x.alvo)}</div>`:''}<table>${x.it.map(r=>`<tr><td>${esc(r.produto)}</td><td class="n">${r.dose?n2(r.dose)+' '+esc(r.un):'—'}</td><td class="n">${r.total?n2(r.total)+' '+esc(r.unT||insUnEst(r.un)):'—'}</td></tr>`).join('')}</table>${x.obs?`<div class="muted">${esc(x.obs)}</div>`:''}<div class="muted" style="font-size:12px">${x.hist?'Planilha antiga':(x.aplic?'Aplicou: '+esc(x.aplic)+' · lançou: ':'')+esc(x.user)}</div></div>`).join('')}
   ${noPainel?'':'<p class="muted" style="text-align:center">Para corrigir ou apagar: tela inicial &gt; Fila &gt; Enviados nos últimos 7 dias.</p>'}`;
 }
+
+/* =================== INSUMOS DE RAÇÃO (v2.44): estoque, cadastro de rações (fórmulas) e uso pelos tratos =================== */
+let abaRac = 'est', racEd = null, racPer = '30';
+const RAC_INS = ['MILHO','TORTA DE ALGODÃO','NÚCLEO','DDG','CASCA DE SOJA','UREIA','SAL BRANCO'];   // só nomes, para facilitar a digitação; fórmula nenhuma vem pronta
+const racInsLista = () => `<datalist id="racIns">${[...new Set(insProds('rac',true).map(p=>p.nome).concat(RAC_INS))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`;
+const racPct = n => fmt(n, Number.isInteger(+n) ? 0 : 2)+'%';
+APLICA.racao = (D,d) => { const I = insDe(D), ig = (a,b) => String(a||'').toUpperCase()===String(b||'').toUpperCase(), x = I.racoes.find(q=>ig(q.nome,d.antes||d.nome));
+  if(d.acao==='ativo'){ if(x) x.ativo = d.ativo!==false; return; }
+  d.itens.forEach(i=>{ const p = I.prod.find(q=>q.classe==='rac' && ig(q.nome,i.insumo)); if(p) p.ativo = true; else I.prod.push({classe:'rac',nome:i.insumo,un:'kg',ativo:true,saldo:0}); });
+  const novo = {nome:d.nome,ativo:true,desde:d.data,itens:d.itens.map(i=>({insumo:i.insumo,pct:+i.pct}))};
+  if(x) Object.assign(x, novo); else I.racoes.push(novo); I.racoes.sort((a,b)=>a.nome.toUpperCase()<b.nome.toUpperCase()?-1:1); };
+TELAS.racao = aba => {
+  if(aba){ abaRac = aba; if(aba!=='rac') racEd = null; }
+  if(!dados){ app.innerHTML = semDados()+'<h2>Insumos de ração</h2>'; return; }
+  const L = [['est','📦 Estoque'],['rac','🌾 Rações'],['uso','📋 Uso']];
+  app.innerHTML = '<h2>Insumos de ração</h2>' + abas('abI',L,abaRac,'') + '<div id="insC"></div>';
+  document.querySelectorAll('#abI button').forEach((b,i)=>b.onclick=()=>{ racEd = null; ir('racao',L[i][0]); });
+  $('#insC').innerHTML = abaRac==='rac' ? racCadastro() : abaRac==='uso' ? racUso() : insEstoque('rac');
+  if(abaRac==='est' && $('#eProd')) insEntProd();
+  if(abaRac==='rac' && racEd){ const x = racEd.nome ? racAcha(racEd.nome) : null; (x ? x.itens : [{},{}]).forEach(i=>racMais(i)); racSoma(); }
+};
+function racCadastro(){
+  if(racEd && user.admin) return racForm();
+  const T = racTodas();
+  return `${user.admin?`<button class="btn prim full" style="margin-bottom:12px" onclick="racEd={nome:''};ir('racao','rac')">+ Cadastrar ração</button>`:''}
+  ${T.length ? T.map((x,i)=>`<div class="card" style="${x.ativo===false?'opacity:.5':''}"><div class="linha" style="justify-content:space-between"><b style="color:var(--laranja);font-size:17px">${esc(x.nome)}</b><span class="muted" style="font-size:12px">${x.ativo===false?'oculta · ':''}fórmula de ${br(x.desde)}</span></div>
+    <table><tr><th>Insumo</th><th class="n">%</th><th class="n">kg em 1.000</th></tr>${x.itens.map(q=>`<tr><td>${esc(q.insumo)}</td><td class="n">${racPct(q.pct)}</td><td class="n">${n2(q.pct*10)}</td></tr>`).join('')}</table>
+    ${user.admin?`<div class="linha" style="margin-top:10px"><button class="btn peq" onclick="racEd={nome:racTodas()[${i}].nome};ir('racao','rac')">✎ Mudar fórmula</button><button class="btn peq" onclick="racAtiva(${i})">${x.ativo===false?'Reativar':'Ocultar'}</button></div>`:''}</div>`).join('')
+  : `<div class="card muted">Nenhuma ração cadastrada ainda. ${user.admin?'Toque em Cadastrar ração e ponha o nome e a fórmula.':'O Hugo cadastra as rações e as fórmulas.'}</div>`}
+  <p class="muted" style="text-align:center">Mudar a fórmula vale só para os próximos tratos. O que já foi descontado não muda.</p>`;
+}
+function racForm(){ const ed = racEd.nome;
+  return `<div class="card"><h3>${ed?'Mudar '+esc(ed):'Nova ração'}</h3><label>Nome da ração</label><input id="rNome" autocapitalize="characters" value="${esc(ed)}" placeholder="O nome que o Gustavo vai escolher no trato">
+    <label>Fórmula em</label>${seg('rModo',[['pct','% (soma 100)'],['kg','kg por batida']],'pct','racSoma')}
+    <div style="height:8px"></div><div id="rLinhas"></div>${racInsLista()}<div style="height:8px"></div><button class="btn peq" onclick="racMais({});racSoma()">+ Insumo</button>
+    <div class="status" id="rSoma"></div>
+    <div class="linha" style="margin-top:14px"><button class="btn prim" onclick="racSalva()">Salvar ração</button><button class="btn" onclick="racEd=null;ir('racao','rac')">Cancelar</button></div></div>`; }
+function racMais(i){ const d = document.createElement('div'); d.className = 'rLin'; d.style.cssText = 'display:grid;grid-template-columns:1fr 92px 34px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #eee';
+  d.innerHTML = `<input class="rIns" list="racIns" autocapitalize="characters" placeholder="Insumo" value="${esc(i.insumo||'')}"><input type="number" inputmode="decimal" step="0.01" class="rQtd" value="${i.pct||''}" oninput="racSoma()"><button class="btn peq" style="padding:4px 0" onclick="this.parentNode.remove();racSoma()">✕</button><div class="muted rPct" style="grid-column:1/-1;font-size:12px"></div>`;
+  $('#rLinhas').appendChild(d); }
+const racLe = () => [...document.querySelectorAll('.rLin')].map(l=>({l, insumo:l.querySelector('.rIns').value.trim().toUpperCase(), q:+l.querySelector('.rQtd').value||0}));
+function racSoma(){ if(!$('#rSoma')) return; const kg = val('rModo')==='kg', L = racLe(), t = L.reduce((a,x)=>a+x.q,0), ok = kg ? t>0 : Math.abs(t-100)<=0.1;
+  L.forEach(x=>{ x.l.querySelector('.rQtd').placeholder = kg?'kg':'%'; x.l.querySelector('.rPct').textContent = kg && x.q && t ? racPct(x.q/t*100) : ''; });
+  $('#rSoma').innerHTML = kg ? `Batida: <b>${n2(t)} kg</b>` : `Soma: <b style="color:var(--${ok?'ok':'vermelho'})">${racPct(t)}</b>${ok||!t?'':t<100?' · falta '+racPct(100-t):' · passou '+racPct(t-100)}`; }
+function racSalva(){
+  const nome = val('rNome').toUpperCase(), kg = val('rModo')==='kg', L = racLe().filter(x=>x.insumo||x.q), t = L.reduce((a,x)=>a+x.q,0), ed = racEd ? racEd.nome : '';
+  if(!nome) return toast('Informe o nome da ração');
+  if(nome!==ed.toUpperCase() && racAcha(nome)) return toast('Já existe uma ração com esse nome');
+  if(!L.length || L.some(x=>!x.insumo||!(x.q>0))) return toast('Preencha o insumo e a quantidade de cada linha');
+  if(new Set(L.map(x=>x.insumo)).size<L.length) return toast('Insumo repetido na fórmula');
+  if(!kg && Math.abs(t-100)>0.1) return toast('A soma precisa dar 100%. Está em '+racPct(t), 4000);
+  if(!lancar('racao',{nome, antes: ed && ed!==nome ? ed : '', data:hojeISO(), itens:L.map(x=>({insumo:(insAcha('rac',x.insumo)||{nome:x.insumo}).nome, pct: kg ? Math.round(x.q/t*1e6)/1e4 : x.q}))})) return;
+  racEd = null; toast('Ração salva'); ir('racao','rac'); if(navigator.onLine) sincronizar(true);
+}
+function racAtiva(i){ const x = racTodas()[i]; if(!x) return; lancar('racao',{acao:'ativo',nome:x.nome,ativo:x.ativo===false}); ir('racao','rac'); if(navigator.onLine) sincronizar(true); }
+function racUso(noPainel){
+  const U = insDe(dados).rac, H = hojeISO(), dentro = r => racPer==='0' || diasEntre(r.data,H) < +racPer, L = U.filter(dentro);
+  if(!U.length) return '<div class="card muted">Nenhum insumo descontado ainda. O desconto começa quando o trato for lançado com o tipo de ração.</div>';
+  const ini = U.reduce((a,r)=>r.data<a?r.data:a, '9999'), S = (dados.semi.recentes||[]).filter(r=>dentro(r) && r.data>=ini && !r.racao), tot = {}, g = {};
+  L.forEach(r=>{ tot[r.insumo] = (tot[r.insumo]||0)+r.total; const k = r.data+'|'+r.racao, x = g[k] = g[k]||{data:r.data,racao:r.racao,ins:{},pas:{}}; x.ins[r.insumo] = (x.ins[r.insumo]||0)+r.total; (x.pas[r.pasto] = x.pas[r.pasto]||{})[r.insumo] = ((x.pas[r.pasto]||{})[r.insumo]||0)+r.total; });
+  const soma = o => Object.values(o).reduce((a,b)=>a+b,0), G = Object.values(g).sort((a,b)=>a.data<b.data?1:a.data>b.data?-1:a.racao.localeCompare(b.racao));
+  return `<div class="card"><label>Período</label>${seg('racPer',[['7','7 dias'],['30','30 dias'],['0','Tudo']],racPer,noPainel?'racPerP':'racPerT')}</div>
+  ${L.length?`<div class="card"><h3>Gasto no período</h3><table><tr><th>Insumo</th><th class="n">Total</th></tr>${Object.keys(tot).sort().map(k=>`<tr><td>${esc(k)}</td><td class="n">${n2(tot[k])} kg</td></tr>`).join('')}</table></div>`:'<div class="card muted">Nada descontado neste período.</div>'}
+  ${S.length?`<div class="card t-am">${S.length} trato${S.length===1?'':'s'} sem tipo de ração desde ${br(ini)} (${fmt(S.reduce((a,r)=>a+(+r.kg||0),0))} kg): não descontou insumo.</div>`:''}
+  ${G.slice(0,120).map(x=>`<div class="card"><div class="linha" style="justify-content:space-between"><b style="color:var(--laranja)">${esc(x.racao)}</b><span class="muted">${br(x.data)} · ${fmt(soma(x.ins))} kg</span></div><table>${Object.keys(x.ins).sort((a,b)=>x.ins[b]-x.ins[a]).map(k=>`<tr><td>${esc(k)}</td><td class="n">${n2(x.ins[k])} kg</td></tr>`).join('')}</table><div class="muted" style="font-size:12px">${Object.keys(x.pas).map(p=>'Pasto '+esc(p)+': '+fmt(soma(x.pas[p]))+' kg').join(' · ')}</div></div>`).join('')}
+  ${noPainel?'':'<p class="muted" style="text-align:center">Para corrigir ou apagar um trato: tela inicial &gt; Fila &gt; Enviados nos últimos 7 dias. O insumo volta sozinho para o estoque.</p>'}`;
+}
+function racPerT(v){ racPer = v; ir('racao','uso'); }
+function racPerP(v){ racPer = v; ir('painel','rac'); }
 
 /* =================== COCHO / SAL =================== */
 TELAS.cocho = () => {
@@ -1429,9 +1522,10 @@ function salvaMaq(nome){
 }
 
 /* =================== FILA + CORRIGIR / APAGAR =================== */
-const NOMES = {gado:'Controle de gado',transf:'Transferência',morte:'Morte',trato:'Trato',chuva:'Chuva',mudar:'Mudar de pasto',lote:'Lote',manejo:'Rotacionado',contagem:'Contagem',bebedouro:'Bebedouro',cocho:'Cocho/sal',maquina:'Máquina',maq_nova:'Nova máquina',insumo:'Defensivo / adubo',insumo_ent:'Compra / acerto de estoque',insumo_prod:'Produto',regras:'Regras',medicao:'Medição de forragem',tarefa:'Tarefa',pasto:'Cadastro de pasto',pesagem:'Pesagem de compra'};
+const NOMES = {gado:'Controle de gado',transf:'Transferência',morte:'Morte',trato:'Trato',chuva:'Chuva',mudar:'Mudar de pasto',lote:'Lote',manejo:'Rotacionado',contagem:'Contagem',bebedouro:'Bebedouro',cocho:'Cocho/sal',maquina:'Máquina',maq_nova:'Nova máquina',insumo:'Defensivo / adubo',insumo_ent:'Compra / acerto de estoque',insumo_prod:'Produto',racao:'Cadastro de ração',regras:'Regras',medicao:'Medição de forragem',tarefa:'Tarefa',pasto:'Cadastro de pasto',pesagem:'Pesagem de compra'};
 function resumo(x){ const d=x.d||{}; const mf=()=>[(+d.machos?d.machos+' M':''),(+d.femeas?d.femeas+' F':''),(d.qtd&&!d.machos&&!d.femeas?d.qtd+(d.sexo==='F'?' F':' M'):'')].filter(Boolean).join(' '); switch(x.tipo){
-  case 'trato': return d.pasto+' · '+fmt(d.kg)+' kg';
+  case 'trato': return d.pasto+' · '+fmt(d.kg)+' kg'+(d.racao?' · '+d.racao:'');
+  case 'racao': return d.acao==='ativo' ? d.nome+(d.ativo===false?' (ocultada)':' (reativada)') : (d.antes?d.antes+' → ':'')+d.nome+' · '+(d.itens||[]).map(i=>i.insumo+' '+racPct(i.pct)).join(' + ');
   case 'gado': return (d.mov==='saida'?'Saída ':'Entrada ')+mf()+' · '+d.fazenda+(d.obs?' · '+d.obs:'');
   case 'transf': return mf()+' · '+d.de+' → '+d.para;
   case 'morte': return (d.qtd||1)+(d.sexo==='F'?' F':' M')+' · '+(d.pasto||'')+' '+(d.causa||'')+(d.foto?' 📷':'');
@@ -1560,13 +1654,16 @@ const CAMPOS = {alvo:'Alvo',data:'Data',machos:'Machos',femeas:'Fêmeas',qtd:'Qu
 function corrigir(i){
   const x = dados.meus[i]; if(!navigator.onLine) return toast('Precisa de internet');
   const ks = Object.keys(x.d).filter(k=>CAMPOS[k]);
-  app.innerHTML = `<h2>Corrigir — ${NOMES[x.tipo]||x.tipo}</h2><div class="card">${ks.map(k=>`<label>${CAMPOS[k]}</label><input id="c_${k}" ${k==='data'?'type="date"':(typeof x.d[k]==='number'||/^\d+([.,]\d+)?$/.test(x.d[k])?'type="number" inputmode="decimal"':'')} value="${esc(x.d[k])}">`).join('')}
+  app.innerHTML = `<h2>Corrigir — ${NOMES[x.tipo]||x.tipo}</h2><div class="card">${ks.map(k=>`<label>${CAMPOS[k]}</label><input id="c_${k}" ${k==='data'?'type="date"':(typeof x.d[k]==='number'||/^\d+([.,]\d+)?$/.test(x.d[k])?'type="number" inputmode="decimal"':'')} value="${esc(x.d[k])}">`).join('')}${corrRac(x)}
     <div class="status">A linha antiga é apagada da planilha e a correta é gravada no lugar.</div>
     <div style="height:14px"></div><button class="btn prim full" onclick="enviaCorrecao(${i})">Salvar correção</button></div>`;
 }
+// v2.44: no trato dá para corrigir o tipo de ração. Se a ração não mudou, a fórmula do lançamento continua a mesma.
+const corrRac = x => x.tipo==='trato' && (racAtivas().length || x.d.racao) ? `<label>Tipo de ração</label><select id="cRacao"><option value="${RAC_SEM}">Sem ração (não desconta)</option>${[...new Set((x.d.racao?[x.d.racao]:[]).concat(racAtivas().map(r=>r.nome)))].map(n=>`<option value="${esc(n)}" ${n===x.d.racao?'selected':''}>${esc(n)}</option>`).join('')}</select>` : '';
 async function enviaCorrecao(i){
   const x = dados.meus[i], d = Object.assign({}, x.d);
   Object.keys(d).forEach(k=>{ const e=document.getElementById('c_'+k); if(e) d[k] = e.type==='number' ? (+e.value||0) : e.value; });
+  if($('#cRacao') && val('cRacao')!==(x.d.racao||RAC_SEM)){ const q = racAcha(val('cRacao')); if(q){ d.racao = q.nome; d.itens = q.itens.map(k=>({insumo:k.insumo,pct:+k.pct})); } else { delete d.racao; delete d.itens; } }
   try{ await api({a:'corrigir', id:x.id, d}); toast('Corrigido ✔'); await sincronizar(true); ir('fila'); }catch(e){ toast(e.message, 5000); }
 }
 
@@ -1585,7 +1682,7 @@ let abaPainel='geral';
 TELAS.painel = (aba) => {
   if(!dados){ app.innerHTML=semDados(); return; }
   if(aba) abaPainel=aba;
-  const L=[['geral','Geral'],['reb','Rebanho'],['gado','Gado'],['trato','Trato'],['rot','Rotacionado'],['chuva','Chuva'],['beb','Bebedouro'],['cocho','Cocho/sal'],['maq','Máquinas'],['def','Defensivos'],['adu','Adubos'],['morte','Mortes'],['cont','Contagens'],['tar','Tarefas']].concat(podeCompras()?[['comp','Compras']]:[]);
+  const L=[['geral','Geral'],['reb','Rebanho'],['gado','Gado'],['trato','Trato'],['rot','Rotacionado'],['chuva','Chuva'],['beb','Bebedouro'],['cocho','Cocho/sal'],['maq','Máquinas'],['def','Defensivos'],['adu','Adubos'],['rac','Insumos de ração'],['morte','Mortes'],['cont','Contagens'],['tar','Tarefas']].concat(podeCompras()?[['comp','Compras']]:[]);
   if(!L.some(x=>x[0]===abaPainel)) abaPainel='geral';
   app.innerHTML = abas('abP',L,abaPainel,'') + '<div id="painelC"></div>';
   document.querySelectorAll('#abP button').forEach((b,i)=>b.onclick=()=>ir('painel',L[i][0]));
@@ -1601,6 +1698,7 @@ TELAS.painel = (aba) => {
   else if(abaPainel==='cocho') C.innerHTML = painelCocho() + `<div class="card"><h3>Últimos abastecimentos</h3><table>${(dados.cochoHist||[]).slice(0,15).map(r=>`<tr><td>${br(r.data)}</td><td>Mód. ${esc(r.modulo)}</td><td>${esc(r.produto)}</td><td class="n">${fmt(r.sacos)} sc</td></tr>`).join('')}</table></div>`;
   else if(abaPainel==='maq') C.innerHTML = listaMaq(true);
   else if(abaPainel==='def' || abaPainel==='adu') C.innerHTML = insEstoquePainel(abaPainel) + insLanc(abaPainel, true);
+  else if(abaPainel==='rac') C.innerHTML = insEstoquePainel('rac') + racUso(true);
   else if(abaPainel==='morte') C.innerHTML = painelMortes();
   else if(abaPainel==='cont') C.innerHTML = painelContagens();
   else if(abaPainel==='tar') C.innerHTML = painelTarefas();
