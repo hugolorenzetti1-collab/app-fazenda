@@ -97,6 +97,10 @@ table.lis input{padding:9px 6px;text-align:center;min-width:0}
 .lrow{display:grid;grid-template-columns:1fr 72px 80px 40px;gap:6px;margin-bottom:6px}
 .lrow input{padding:9px 8px;font-size:15px}
 .oculto{display:none!important}
+/* v2.45: na pesagem, o peso e o Adicionar ficam presos embaixo do cabeçalho (63px + área do relógio), longe do teclado */
+.pesFixo{position:sticky;top:calc(63px + env(safe-area-inset-top));z-index:900;background:var(--fundo);margin:0 -16px 4px;padding:6px 16px 8px}
+.pesFixo .card{margin:0;border:2px solid var(--verde);padding:10px 14px 12px}
+.pesFixo.solto{position:static}
 </style>
 </head>
 <body>
@@ -113,7 +117,7 @@ table.lis input{padding:9px 6px;text-align:center;min-width:0}
 <script>
 /* ======= configuração ======= */
 const API = 'https://script.google.com/macros/s/AKfycbwY3RA38GPBgCJ4UZjjwriIR1XyGTsPuZ1mBAuUJ_TNuZuF4nQg7P_q68GT8okeYCZd/exec';
-const VERSAO = '2.44';
+const VERSAO = '2.45';
 
 /* ======= estado ======= */
 const LS = {
@@ -200,11 +204,23 @@ async function sincronizar(silencioso){
     else if(enviados && !silencioso) toast(enviados+' lançamento(s) enviados ✔');
     const d = await api({a:'dados'});
     dados = d.dados; aplicaFila(); salvaDados(); LS.set('dadosEm', new Date().toISOString()); falhouSync = false;
+    renovaAcesso();   // não segura a sincronização
     if(!silencioso && !enviados && !comErro) toast('Dados atualizados ✔');
   }catch(e){
     falhouSync = true;
     if(!silencioso) toast('Não sincronizou: '+e.message, 4000);
   }finally{ enviando=false; render(); avisoDados(); }
+}
+// v2.45: o servidor diz a cada sincronização se o usuário é administrador ou só consulta. Antes isso só era lido ao entrar com o PIN,
+// e o celular com acesso antigo guardado ficava sem os botões do Hugo. Se a resposta falhar, fica como estava.
+async function renovaAcesso(){
+  const quem = user; if(!quem) return;
+  try{
+    const j = await api({a:'login'});
+    if(user!==quem || (user.admin===!!j.admin && user.ver===!!j.ver && user.nome===j.nome)) return;   // trocou de usuário no meio, ou nada mudou
+    user.nome = j.nome; user.admin = !!j.admin; user.ver = !!j.ver; LS.set('user', user);
+    if(tela==='racao' && !racEd) TELAS.racao(); else render();
+  }catch(e){}
 }
 function salvaDados(){ if(!LS.set('dados2', dados)) toast('Celular sem espaço para guardar os dados', 4000); }
 
@@ -1959,20 +1975,34 @@ function pesTela(){
   const R = pesR; pesEd = null;
   app.innerHTML = `<h2 style="margin-bottom:4px">Pesagem ${esc(R.cod)} · ${esc(R.vend)}</h2>
   <div class="muted" style="margin-bottom:12px">${br(R.data)} · destino Faz. ${esc(R.faz)} · pesando: ${esc(R.por)} · <a href="#" onclick="pesCabEd=true;pesForm();return false">alterar</a></div>
-  <div id="pesGrB"></div><div id="pesGrC"></div>
-  <div class="card" style="border:2px solid var(--verde)">
+  <div class="pesFixo" id="pesFixo"><div class="card">
     <label id="pesProx" style="margin-top:0;font-size:15px;color:var(--verde);font-weight:700"></label>
     <div style="display:grid;grid-template-columns:1fr 120px;gap:8px">
       <input id="pesKg" type="number" inputmode="decimal" step="any" min="0" placeholder="Peso (kg)" style="font-size:26px;padding:12px;font-weight:700" onkeydown="if(event.key==='Enter'){event.preventDefault();pesAdd();}">
       <button class="btn prim" style="font-size:17px;padding:8px" onclick="pesAdd()">Adicionar</button>
     </div>
-  </div>
+  </div></div>
+  <div style="height:6px"></div>
+  <div id="pesGrB"></div><div id="pesGrC"></div>
   <div id="pesTot"></div>
   <div class="sec">Animais pesados <span class="muted" style="font-weight:400">(toque para corrigir)</span></div><div id="pesLis"></div>
   <div style="text-align:center;margin-top:16px"><button class="btn peq vm" onclick="pesDescarta(this)">Descartar esta pesagem</button></div>`;
   $('#barra').innerHTML = `<div class="barra"><button class="btn" onclick="pesSalvar()">Salvar pesagem e abrir a compra ${esc(R.cod)}</button></div>`;
-  pesGrupo(); pesAtualiza();
+  pesGrupo(); pesAtualiza(); pesPrende();
 }
+// v2.45: no iPhone o teclado cobre a página sem mudar a altura dela, e a parte visível pode descer sozinha. O cartão do peso acompanha a parte visível.
+// Com o cursor em outro campo (preço, correção) ele solta, para não tapar o campo.
+function pesPrende(){
+  const c = $('#pesFixo'); if(!c) return;
+  const a = document.activeElement, outro = !!a && a.id!=='pesKg' && app.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName);
+  c.classList.toggle('solto', outro);
+  const v = window.visualViewport, H = document.querySelector('header').offsetHeight;
+  c.style.top = v && H && v.scale<1.05 && v.offsetTop>63 ? (v.offsetTop+H-63)+'px' : '';
+}
+document.addEventListener('focusin', pesPrende);
+document.addEventListener('focusout', ()=>setTimeout(pesPrende, 0));
+if(window.visualViewport) ['resize','scroll'].forEach(t=>window.visualViewport.addEventListener(t, pesPrende));
+const pesFoca = e => { if(document.activeElement!==e) e.focus({preventScroll:true}); };   // sem rolar a tela
 function pesBotoes(){
   const R = pesR, n = R.grupos.length + (R.grupos.length<PES_MAX_G?1:0);
   $('#pesGrB').innerHTML = `<div style="display:grid;grid-template-columns:repeat(${Math.max(n,2)},1fr);gap:8px;margin-bottom:10px">
@@ -2000,10 +2030,10 @@ function pesSexo(v){ pesR.grupos[pesR.g].sexo = v; pesGuarda(); pesAtualiza(); }
 function pesPreco(v){ pesR.grupos[pesR.g].preco = v; pesGuarda(); pesAtualiza(); }
 function pesAdd(){
   const e = $('#pesKg'), kg = parseFloat(String(e.value).replace(',','.'));
-  if(!(kg>0)){ e.focus(); return toast('Digite o peso'); }
+  if(!(kg>0)){ pesFoca(e); return toast('Digite o peso'); }
   if((kg<30 || kg>1200) && !confirm(kgf(kg)+' kg está certo?')){ e.select(); return; }
   pesR.animais.push({g:pesR.g, kg}); pesGuarda();
-  e.value = ''; e.focus(); pesAtualiza(); toast('Nº '+pesR.animais.length+': '+kgf(kg)+' kg', 1300);
+  e.value = ''; pesFoca(e); pesAtualiza(); toast('Nº '+pesR.animais.length+': '+kgf(kg)+' kg', 1300);
 }
 function pesTotais(R){
   const T = pesTot(R), um = R.grupos.length===1;
@@ -2016,9 +2046,9 @@ function pesLista(R){
   if(!R.animais.length) return '<div class="card"><span class="muted">Nenhum animal pesado ainda.</span></div>';
   const ix = R.animais.map((a,i)=>i).reverse();
   return '<div class="card" style="padding:4px 14px"><table>'+ix.map(i=>{ const a = R.animais[i];
-    if(pesEd===i) return `<tr><td colspan="4" style="background:#f5fbf6"><div style="display:grid;grid-template-columns:56px 1fr 1fr;gap:6px;align-items:center"><b>Nº ${i+1}</b>
-      <input id="peKg" type="number" inputmode="decimal" step="any" value="${a.kg}"><select id="peG">${R.grupos.map((g,k)=>`<option value="${k}" ${k===a.g?'selected':''}>Grupo ${k+1}</option>`).join('')}</select></div>
-      <div class="linha" style="margin-top:6px"><button class="btn peq prim" onclick="pesEdOk(${i})">OK</button><button class="btn peq" onclick="pesEd=null;pesAtualiza()">Cancelar</button><button class="btn peq vm" onclick="pesTira(${i},this)">Apagar</button></div></td></tr>`;
+    if(pesEd===i) return `<tr><td colspan="4" style="background:#f5fbf6"><div style="display:grid;grid-template-columns:56px 1fr 72px;gap:6px;align-items:center"><b>Nº ${i+1}</b>
+      <input id="peKg" type="number" inputmode="decimal" step="any" value="${a.kg}"><button class="btn prim" style="padding:10px 0" onclick="pesEdOk(${i})">OK</button></div>
+      <div class="linha" style="margin-top:6px"><select id="peG" style="width:auto;flex:1;padding:7px 8px;font-size:16px">${R.grupos.map((g,k)=>`<option value="${k}" ${k===a.g?'selected':''}>Grupo ${k+1}</option>`).join('')}</select><button class="btn peq" onclick="pesEd=null;pesAtualiza()">Cancelar</button><button class="btn peq vm" onclick="pesTira(${i},this)">Apagar</button></div></td></tr>`;
     return `<tr onclick="pesEd=${i};pesAtualiza()" style="cursor:pointer"><td><b>Nº ${i+1}</b></td><td>Grupo ${a.g+1} · ${R.grupos[a.g].sexo}</td><td class="n"><b>${kgf(a.kg)}</b> kg</td><td class="n muted">✎</td></tr>`; }).join('')+'</table></div>';
 }
 function pesEdOk(i){ const kg = parseFloat(String(val('peKg')).replace(',','.')); if(!(kg>0)) return toast('Peso inválido'); pesR.animais[i] = {g:+val('peG')||0, kg}; pesEd = null; pesGuarda(); pesAtualiza(); }
