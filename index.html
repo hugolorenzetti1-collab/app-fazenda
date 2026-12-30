@@ -117,7 +117,7 @@ table.lis input{padding:9px 6px;text-align:center;min-width:0}
 <script>
 /* ======= configuração ======= */
 const API = 'https://script.google.com/macros/s/AKfycbwY3RA38GPBgCJ4UZjjwriIR1XyGTsPuZ1mBAuUJ_TNuZuF4nQg7P_q68GT8okeYCZd/exec';
-const VERSAO = '2.45';
+const VERSAO = '2.46';
 
 /* ======= estado ======= */
 const LS = {
@@ -2104,8 +2104,8 @@ APLICA.pesagem = (D,d) => {
 
 /* PDF da pesagem no padrão dos PDFs de compra: A4, logo, título verde, seções laranja, tabela com cabeçalho verde e linha de total areia */
 function pesPdfBytes(R){
-  const P = PdfSimples(), M = 48, X1 = P.W-48, LW = X1-M, BOT = 788;
-  const LAR = [196,90,38], VER = [30,58,38], AREIA = [246,227,214], GRADE = [230,201,184], CZ = [85,85,85], CZF = [128,128,128], BR = [255,255,255];
+  const P = PdfSimples(), M = 40, X1 = P.W-40, LW = X1-M, BOT = 788;
+  const LAR = [200,98,43], VER = [30,58,43], AREIA = [246,227,214], GRADE = [233,205,185], CZ = [102,112,106], CZF = [128,128,128], BR = [255,255,255];
   const T = pesTot(R); let y;
   const quebra = (s,t,w,b)=>{ const out=[]; let l=''; String(s).split(' ').forEach(p=>{ const k=l?l+' '+p:p; if(P.larg(k,t,b)>w && l){ out.push(l); l=p; } else l=k; }); if(l) out.push(l); return out; };
   const pagina = () => { P.nova(); y = 52; };
@@ -2127,30 +2127,42 @@ function pesPdfBytes(R){
   P.jpg(logoBin(), M+6, 44, 70, 70);
   const tx = M+96, tw = X1-tx; y = 44;
   P.txt(tx, y+9, 'FAZENDA LORENZETTI · PECUÁRIA · COMPRA '+R.cod, 8, {b:1,cor:LAR}); y += 18;
-  const tit = 'Pesagem de Compra – '+R.vend; let ts = 20; while(ts>12 && P.larg(tit,ts,1)>tw) ts--;
+  const tit = 'Compra de Gado – '+R.vend; let ts = 20; while(ts>12 && P.larg(tit,ts,1)>tw) ts--;
   P.txt(tx, y+ts, tit, ts, {b:1,cor:VER}); y += ts+8;
-  const precos = R.grupos.map(g=>+g.preco>0 ? brl2(+g.preco)+'/@' : 'sem preço');
-  quebra(`Pesagem de ${br(R.data)} · ${T.cab} cabeças (${R.grupos.map(g=>sexoN(g.sexo).toLowerCase()).filter((v,i,a)=>a.indexOf(v)===i).join(' e ')}) · ${R.grupos.length>1?R.grupos.length+' grupos de preço: '+precos.join(', '):precos[0]} · Destino: Faz. ${R.faz} · Pesado por ${R.por}`, 8.5, tw).forEach(l=>{ P.txt(tx, y+8.5, l, 8.5, {cor:CZ}); y += 11; });
-  y = Math.max(y, 44+70) + 8; P.lin2(M, y, X1, y, LAR, 0.8); y += 4;
+  const nM = R.animais.filter(x=>R.grupos[x.g].sexo!=='F').length, nF = T.cab-nM, cabs = [nM?fmt(nM)+(nM>1?' machos':' macho'):'', nF?fmt(nF)+(nF>1?' fêmeas':' fêmea'):''].filter(Boolean).join(' e ');
+  quebra(`Pesagem de ${br(R.data)} · ${cabs} · ${kgf(T.kg)} kg${T.valor?' · '+brl2(T.valor):''} · Destino: Faz. ${R.faz} · Pesado por ${R.por}`, 8.5, tw).forEach(l=>{ P.txt(tx, y+8.5, l, 8.5, {cor:CZ}); y += 11; });
+  y = Math.max(y, 44+70) + 8; P.lin2(M, y, X1, y, CZ, 0.6); y += 4;
+  // partes
+  secao('Partes', 50);
+  tabela([{t:'',w:.14},{t:'Nome',w:.86}], [['Vendedor',R.vend],['Destino','Faz. '+R.faz]]);
   // lote
   secao('Lote', 50);
-  const L = R.grupos.map((g,i)=>{ const t = pesTot(R,i); return [R.grupos.length>1?'Grupo '+(i+1):'Lote', sexoN(g.sexo), fmt(t.cab), kgf(t.kg)+' kg', fmt(t.media,2)+' kg', fmt(t.arr,2), t.preco?brl2(t.preco):'—', t.preco?brl2(t.valor):'—']; });
-  L.push(['Total', '', fmt(T.cab), kgf(T.kg)+' kg', fmt(T.media,2)+' kg', fmt(T.arr,2), '', T.valor?brl2(T.valor):'—']);
-  tabela([{t:'Grupo',w:.10},{t:'Sexo',w:.11},{t:'Cab.',w:.08,al:'r'},{t:'Peso total',w:.15,al:'r'},{t:'Média',w:.13,al:'r'},{t:'Arrobas',w:.12,al:'r'},{t:'R$/@',w:.13,al:'r'},{t:'Valor',w:.18,al:'r'}], L, [L.length-1]);
+  const L = R.grupos.map((g,i)=>{ const t = pesTot(R,i); return [R.grupos.length>1?'Grupo '+(i+1)+' – '+sexoN(g.sexo).toLowerCase():sexoN(g.sexo), fmt(t.cab), kgf(t.kg)+' kg', fmt(t.media,2)+' kg', t.preco?brl2(t.preco)+'/@':'—', t.preco&&t.cab?brl2(t.valor/t.cab):'—', t.preco?brl2(t.valor):'—']; });
+  const semPreco = R.grupos.some(g=>!(+g.preco>0));
+  L.push(['Total', fmt(T.cab), kgf(T.kg)+' kg', fmt(T.media,2)+' kg', '', T.valor&&!semPreco?brl2(T.valor/T.cab):'—', T.valor?brl2(T.valor):'—']);
+  tabela([{t:'Grupo',w:.194},{t:'Cab.',w:.07,al:'r'},{t:'Peso total',w:.128,al:'r'},{t:'Média',w:.12,al:'r'},{t:'Preço',w:.144,al:'r'},{t:'Preço individual',w:.174,al:'r'},{t:'Valor total',w:.17,al:'r'}], L, [L.length-1]);
   y += 4;
-  nota(`Conferência: soma dos ${T.cab} pesos = ${kgf(T.kg)} kg, média ${fmt(T.media,2)} kg. ${kgf(T.kg)} kg ÷ 30 = ${fmt(T.arr,2)} @ (peso vivo).`+(T.valor?` Valor do gado ${brl2(T.valor)}; ${brl2(T.valor/T.cab)} por cabeça; sem frete e sem comissão.`:''), 8.6);
-  // pesos de cada grupo: 6 pares Nº / Peso por linha
+  nota(`Conferência: soma dos ${T.cab} pesos = ${kgf(T.kg)} kg, média ${fmt(T.media,2)} kg. ${kgf(T.kg)} kg ÷ 30 = ${fmt(T.arr,2)} @ (peso vivo).`+(T.valor?` Preço individual = valor total ÷ cabeças (média). Valor sem frete e sem comissão.`:'')+(T.valor&&semPreco?' Falta o preço de algum grupo.':''), 8.6);
+  // pendências
+  secao('Pendências', 30);
+  nota('• NF e GTA.', 8.6); nota('• Pagamento, frete e comissão.', 8.6);
+  // pesos de cada grupo: a sequência desce cada coluna (1, 2, 3 um embaixo do outro), 5 colunas; se não couber na página, continua na outra do mesmo jeito
+  const PC = 5, RHP = 15.5, CABEM = 43;
+  // os pesos começam em outra página quando não cabem todos nesta
+  if(y + R.grupos.reduce((s,_,i)=>s+31+(Math.ceil(pesTot(R,i).cab/PC)+1)*RHP+15,0) + 40 > BOT) pagina();
   R.grupos.forEach((g,i)=>{
     const t = pesTot(R,i), a = R.animais.map((x,n)=>x.g===i?[n+1,x.kg]:null).filter(Boolean);
-    secao('Pesos – '+(R.grupos.length>1?'Grupo '+(i+1)+' · ':'')+sexoN(g.sexo)+(t.preco?' · '+brl2(t.preco)+'/@':'')+' ('+t.cab+' cab.)', 40);
-    const cols = []; for(let k=0;k<6;k++){ cols.push({t:'Nº',w:.065}); cols.push({t:'Peso',w:.1017,al:'r'}); }
-    const lin = []; for(let k=0;k<a.length;k+=6){ const r = []; for(let j=0;j<6;j++){ const x = a[k+j]; r.push(x?String(x[0]):'', x?kgf(x[1]):''); } lin.push(r); }
-    tabela(cols, lin);
+    const todas = Math.ceil(a.length/PC);
+    secao('Pesos – '+(R.grupos.length>1?'Grupo '+(i+1)+' · ':'')+sexoN(g.sexo)+(t.preco?' · '+brl2(t.preco)+'/@':'')+' ('+t.cab+' cab.)', todas<=CABEM ? (todas+1)*RHP+18 : 40);
+    const cols = []; for(let k=0;k<PC;k++){ cols.push({t:'Nº',w:.085}); cols.push({t:'Peso',w:.115,al:'r'}); }
+    for(let ini=0; ini<a.length;){
+      let cabem = Math.floor((BOT-y)/RHP)-1; if(cabem<1){ pagina(); cabem = Math.floor((BOT-y)/RHP)-1; }
+      const n = Math.min(cabem, Math.ceil((a.length-ini)/PC)), b = a.slice(ini, ini+n*PC), lin = [];
+      for(let k=0;k<n;k++){ const r = []; for(let j=0;j<PC;j++){ const x = b[k+j*n]; r.push(x?String(x[0]):'', x?kgf(x[1]):''); } lin.push(r); }
+      tabela(cols, lin); ini += b.length; if(ini<a.length) pagina();
+    }
     y += 3; nota(`${t.cab} cab. · ${kgf(t.kg)} kg · média ${fmt(t.media,2)} kg · ${fmt(t.arr,2)} @`+(t.preco?' · '+brl2(t.valor):''), 8.6);
   });
-  // próximos passos
-  secao('Próximos passos', 30);
-  nota('• Compra '+R.cod+' aberta por esta pesagem. Para finalizar: lançar NF, GTA, frete, comissão e pagamento.', 8.6);
   y += 6; nota('Fonte: pesagem feita no App Fazenda (v'+VERSAO+') por '+R.por+' em '+br(R.data)+'. Animais sem brinco, numerados na ordem da pesagem.', 7, CZF);
   // rodapé em todas as páginas
   for(let k=0;k<P.npag();k++){ P.vai(k); P.lin2(M,802,X1,802,LAR,1); P.txt(M,814,'FAZENDA LORENZETTI · PECUÁRIA',7.5,{b:1,cor:VER}); P.txt(X1,814,'Página '+(k+1)+(P.npag()>1?' de '+P.npag():''),7.5,{al:'r',cor:[0,0,0]}); }
